@@ -70,22 +70,16 @@ class BlenderInspector:
         return tuple(vl.name for vl in self._scene.view_layers)
 
     def compositor_enabled(self) -> bool:
-        # Разбиваем длинную строку на две
-        group = getattr(self._scene, "compositing_node_group", None)
-        if group is not None:
-            return True
-        return bool(getattr(self._scene, "use_nodes", False))
+        from .compatibility import compositor_is_enabled
+        return compositor_is_enabled(self._scene)
 
     def composite_node_present(self) -> bool:
-        from .compatibility import get_compositor_tree
-        tree = get_compositor_tree(self._scene)
-        if not tree:
-            return False
-
-        return any(
-            node.bl_idname == "CompositorNodeComposite"
-            for node in tree.nodes
+        from .compatibility import (
+            get_compositor_tree,
+            has_compositor_output,
         )
+        tree = get_compositor_tree(self._scene)
+        return has_compositor_output(tree)
 
     def composite_node_muted(self) -> bool:
         # TODO: Implement when compositor check requires it

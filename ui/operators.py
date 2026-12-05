@@ -31,7 +31,8 @@ class RDC_OT_run_audit(Operator):
 
     bl_idname = "rdc.run_audit"
     bl_label = "Run Audit"
-    bl_options = {'REGISTER', 'UNDO'}
+    # A read-only audit must not create an undo step.
+    bl_options = {'REGISTER'}
 
     def execute(  # type: ignore[override]
         self,
@@ -42,19 +43,22 @@ class RDC_OT_run_audit(Operator):
             return {'CANCELLED'}
 
         scene = context.scene
-        props = scene.rdc_props
+        props = context.window_manager.rdc_props
 
         # 1. Setup Context
         blender_inst = BlenderInspector.from_context()
         filesystem_inst = FilesystemInspector()
-        project_root = bpy.path.abspath("//")
+        # Blender-relative paths have no reliable project base until the .blend is saved.
+        project_root = (
+            bpy.path.abspath("//") if bpy.data.filepath else ""
+        )
         paths_inst = PathResolver(project_root=project_root)
         resources_inst = MockResourceIndex()
 
         audit_ctx = AuditContext(
             audit_id=f"audit-{datetime.now().timestamp()}",
             started_at=datetime.now(timezone.utc),
-            product_version="1.0.0",
+            product_version="1.0.1",
             blender_version=blender_inst.blender_version(),
             blender=blender_inst,
             filesystem=filesystem_inst,

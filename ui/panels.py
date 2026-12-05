@@ -15,7 +15,7 @@ class RDC_PT_main_panel(Panel):
 
     def draw(self, context):
         layout = self.layout
-        props = context.scene.rdc_props
+        props = context.window_manager.rdc_props
 
         col = layout.column()
         col.prop(props, "profile", text="Profile")
@@ -77,7 +77,7 @@ class RDC_PT_main_panel(Panel):
                 ):
                     continue
                 if (
-                    finding.severity == 'INFO'
+                    finding.severity == 'INFORMATION'
                     and not props.filter_info
                 ):
                     continue
@@ -87,7 +87,7 @@ class RDC_PT_main_panel(Panel):
                 icon = 'CANCEL'
                 if finding.severity == 'WARNING':
                     icon = 'ERROR'
-                elif finding.severity == 'INFO':
+                elif finding.severity == 'INFORMATION':
                     icon = 'INFO'
 
                 col = box.column(align=True)

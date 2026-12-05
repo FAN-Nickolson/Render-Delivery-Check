@@ -1,0 +1,288 @@
+"""Regression tests for the RDC 1.0.1 P0 fixes.
+
+Run from the extracted source tree with:
+    python -m unittest discover -s tests -v
+
+Blender-facing registration is tested with a deliberately small bpy stub.
+Actual Blender integration still requires running the extension in Blender.
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import os
+import sys
+import types
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+# The package root imports bpy. This stub is sufficient for pure-Python tests
+# and for verifying where the UI PropertyGroup is attached.
+def _install_bpy_stub() -> None:
+    if "bpy" in sys.modules:
+        return
+
+    bpy = types.ModuleType("bpy")
+    bpy_types = types.ModuleType("bpy.types")
+    bpy_props = types.ModuleType("bpy.props")
+
+    class PropertyGroup:
+        pass
+
+    class Operator:
+        pass
+
+    class Panel:
+        pass
+
+    class Context:
+        pass
+
+    class Scene:
+        pass
+
+    class WindowManager:
+        pass
+
+    def _property_factory(kind):
+        def factory(**kwargs):
+            return {"kind": kind, **kwargs}
+        return factory
+
+    for name in (
+        "StringProperty", "IntProperty", "CollectionProperty",
+        "EnumProperty", "BoolProperty", "PointerProperty",
+    ):
+        setattr(bpy_props, name, _property_factory(name))
+
+    bpy_types.PropertyGroup = PropertyGroup
+    bpy_types.Operator = Operator
+    bpy_types.Panel = Panel
+    bpy_types.Context = Context
+    bpy_types.Scene = Scene
+    bpy_types.WindowManager = WindowManager
+
+    class Utils:
+        @staticmethod
+        def register_class(_cls):
+            return None
+
+        @staticmethod
+        def unregister_class(_cls):
+            return None
+
+    bpy.types = bpy_types
+    bpy.props = bpy_props
+    bpy.utils = Utils()
+
+    sys.modules["bpy"] = bpy
+    sys.modules["bpy.types"] = bpy_types
+    sys.modules["bpy.props"] = bpy_props
+
+
+_install_bpy_stub()
+
+# Make the extracted package importable when tests are run from any directory.
+PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+if "rdc_fix_work" not in sys.modules:
+    package_spec = importlib.util.spec_from_file_location(
+        "rdc_fix_work",
+        PACKAGE_ROOT / "__init__.py",
+        submodule_search_locations=[str(PACKAGE_ROOT)],
+    )
+    package_module = importlib.util.module_from_spec(package_spec)
+    sys.modules["rdc_fix_work"] = package_module
+    assert package_spec.loader is not None
+    package_spec.loader.exec_module(package_module)
+
+
+class PathResolverRegressionTests(unittest.TestCase):
+    def setUp(self):
+        module = importlib.import_module("rdc_fix_work.inspection.paths")
+        self.PathResolver = module.PathResolver
+
+    def test_blender_relative_path_is_not_absolute(self):
+        self.assertFalse(self.PathResolver.is_absolute("//textures/albedo.png"))
+        self.assertTrue(self.PathResolver.is_blender_relative("//textures/albedo.png"))
+
+    def test_blender_relative_path_resolves_against_project_root(self):
+        with TemporaryDirectory() as project_root:
+            resolver = self.PathResolver(project_root)
+            expected = os.path.normpath(
+                os.path.join(project_root, "textures", "albedo.png")
+            )
+            self.assertEqual(
+                resolver.resolve("//textures/albedo.png"),
+                expected,
+            )
+
+    def test_blender_relative_path_is_unverifiable_without_project_root(self):
+        resolver = self.PathResolver(None)
+        self.assertIsNone(resolver.resolve("//textures/albedo.png"))
+
+    def test_plain_relative_path_is_not_resolved_by_guessing_cwd(self):
+        resolver = self.PathResolver(os.getcwd())
+        self.assertIsNone(resolver.resolve("textures/albedo.png"))
+        self.assertFalse(self.PathResolver.is_absolute("textures/albedo.png"))
+
+    def test_absolute_path_remains_absolute(self):
+        absolute = os.path.abspath(os.path.join("somewhere", "file.exr"))
+        resolver = self.PathResolver(os.getcwd())
+        self.assertTrue(self.PathResolver.is_absolute(absolute))
+        self.assertEqual(resolver.resolve(absolute), os.path.normpath(absolute))
+
+
+class CompositorCompatibilityTests(unittest.TestCase):
+    def setUp(self):
+        self.compat = importlib.import_module(
+            "rdc_fix_work.inspection.compatibility"
+        )
+
+    def test_blender_45_requires_use_nodes_and_render_compositing(self):
+        tree = types.SimpleNamespace(nodes=[])
+        scene = types.SimpleNamespace(
+            render=types.SimpleNamespace(use_compositing=True),
+            use_nodes=True,
+            node_tree=tree,
+        )
+        self.assertTrue(self.compat.compositor_is_enabled(scene))
+
+        scene.use_nodes = False
+        self.assertFalse(self.compat.compositor_is_enabled(scene))
+
+        scene.use_nodes = True
+        scene.render.use_compositing = False
+        self.assertFalse(self.compat.compositor_is_enabled(scene))
+
+    def test_blender_5x_ignores_deprecated_use_nodes(self):
+        scene = types.SimpleNamespace(
+            render=types.SimpleNamespace(use_compositing=True),
+            use_nodes=True,  # Deprecated property may always return True.
+            compositing_node_group=None,
+        )
+        self.assertFalse(self.compat.compositor_is_enabled(scene))
+
+        scene.compositing_node_group = types.SimpleNamespace(nodes=[])
+        self.assertTrue(self.compat.compositor_is_enabled(scene))
+
+        scene.render.use_compositing = False
+        self.assertFalse(self.compat.compositor_is_enabled(scene))
+
+    def test_tree_accessor_does_not_fall_back_from_empty_5x_group(self):
+        scene = types.SimpleNamespace(
+            compositing_node_group=None,
+            node_tree=types.SimpleNamespace(nodes=["legacy tree"]),
+        )
+        self.assertIsNone(self.compat.get_compositor_tree(scene))
+
+    def test_legacy_composite_output_node_is_recognized(self):
+        tree = types.SimpleNamespace(nodes=[
+            types.SimpleNamespace(bl_idname="CompositorNodeComposite")
+        ])
+        self.assertTrue(self.compat.has_compositor_output(tree))
+
+    def test_5x_group_output_requires_color_socket(self):
+        float_socket = types.SimpleNamespace(
+            bl_idname="NodeSocketFloat", type="VALUE"
+        )
+        color_socket = types.SimpleNamespace(
+            bl_idname="NodeSocketColor", type="RGBA"
+        )
+        invalid_tree = types.SimpleNamespace(nodes=[
+            types.SimpleNamespace(
+                bl_idname="NodeGroupOutput", inputs=[float_socket]
+            )
+        ])
+        wrong_order_tree = types.SimpleNamespace(nodes=[
+            types.SimpleNamespace(
+                bl_idname="NodeGroupOutput", inputs=[float_socket, color_socket]
+            )
+        ])
+        valid_tree = types.SimpleNamespace(nodes=[
+            types.SimpleNamespace(
+                bl_idname="NodeGroupOutput", inputs=[color_socket]
+            )
+        ])
+        inactive_tree = types.SimpleNamespace(nodes=[
+            types.SimpleNamespace(
+                bl_idname="NodeGroupOutput", inputs=[color_socket],
+                is_active_output=False,
+            )
+        ])
+        self.assertFalse(self.compat.has_compositor_output(invalid_tree))
+        self.assertFalse(self.compat.has_compositor_output(wrong_order_tree))
+        self.assertTrue(self.compat.has_compositor_output(valid_tree))
+        self.assertFalse(self.compat.has_compositor_output(inactive_tree))
+
+    def test_blender_inspector_uses_cross_version_compositor_helpers(self):
+        # The adapter methods must delegate to the compatibility layer rather
+        # than re-reading the deprecated scene.use_nodes property directly.
+        inspector_module = importlib.import_module(
+            "rdc_fix_work.inspection.blender_data"
+        )
+        scene = types.SimpleNamespace(
+            render=types.SimpleNamespace(use_compositing=True),
+            compositing_node_group=types.SimpleNamespace(nodes=[
+                types.SimpleNamespace(
+                    bl_idname="NodeGroupOutput",
+                    inputs=[types.SimpleNamespace(
+                        bl_idname="NodeSocketColor", type="RGBA"
+                    )],
+                )
+            ]),
+            use_nodes=True,
+        )
+        inspector = inspector_module.BlenderInspector(scene)
+        self.assertTrue(inspector.compositor_enabled())
+        self.assertTrue(inspector.composite_node_present())
+
+
+
+class UiScopeAndReadOnlyStateTests(unittest.TestCase):
+    def setUp(self):
+        self.ids = importlib.import_module("rdc_fix_work.core.ids")
+        self.properties = importlib.import_module("rdc_fix_work.ui.properties")
+        self.bpy = sys.modules["bpy"]
+
+    def test_every_module_scope_value_maps_to_module_enum(self):
+        annotation = self.properties.RDC_Properties.__annotations__["scope_type"]
+        enum_items = annotation["items"]
+        scope_values = {item[0] for item in enum_items}
+
+        for module in self.ids.ModuleName:
+            with self.subTest(module=module):
+                self.assertIn(module.value, scope_values)
+                self.assertIs(self.ids.ModuleName(module.value), module)
+
+    def test_ui_properties_are_attached_to_window_manager_not_scene(self):
+        # Simulate the legacy 1.0.0 property still being registered during upgrade.
+        self.bpy.types.Scene.rdc_props = object()
+        self.properties.register()
+        try:
+            self.assertTrue(
+                hasattr(self.bpy.types.WindowManager, "rdc_props")
+            )
+            self.assertFalse(hasattr(self.bpy.types.Scene, "rdc_props"))
+        finally:
+            self.properties.unregister()
+        self.assertFalse(hasattr(self.bpy.types.WindowManager, "rdc_props"))
+
+    def test_operator_has_no_undo_option_and_uses_window_manager_state(self):
+        operator_source = (
+            PACKAGE_ROOT / "ui" / "operators.py"
+        ).read_text(encoding="utf-8")
+        panel_source = (
+            PACKAGE_ROOT / "ui" / "panels.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("bl_options = {'REGISTER'}", operator_source)
+        self.assertNotIn("'UNDO'", operator_source)
+        self.assertIn("context.window_manager.rdc_props", operator_source)
+        self.assertIn("context.window_manager.rdc_props", panel_source)
+        self.assertNotIn("context.scene.rdc_props", operator_source + panel_source)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
