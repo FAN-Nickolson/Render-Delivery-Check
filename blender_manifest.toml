@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "render_delivery_check"
-version = "1.0.2"
+version = "1.0.3"
 name = "Render Delivery Check"
 tagline = "Read-only delivery diagnostics for Blender projects"
 maintainer = "RDC Team"

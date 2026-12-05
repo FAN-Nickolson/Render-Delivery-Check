@@ -1,4 +1,4 @@
-"""Regression tests for the RDC 1.0.1 P0 fixes.
+"""Regression tests for the RDC 1.0.1–1.0.3 fixes.
 
 Run from the extracted source tree with:
     python -m unittest discover -s tests -v
@@ -315,6 +315,207 @@ class UiScopeAndReadOnlyStateTests(unittest.TestCase):
         self.assertNotIn("context.window_manager.rdc_props", panel_source)
         self.assertNotIn("context.scene.rdc_props", operator_source + panel_source)
         self.assertNotIn("'UNDO'", operator_source)
+
+
+
+class UiExecutionStatusTests(unittest.TestCase):
+    def setUp(self):
+        self.runtime = importlib.import_module("rdc_fix_work.ui.runtime_state")
+        self.result = importlib.import_module("rdc_fix_work.core.result")
+        self.severity = importlib.import_module("rdc_fix_work.core.severity")
+        self.confidence = importlib.import_module("rdc_fix_work.core.confidence")
+        self.status = importlib.import_module("rdc_fix_work.core.execution_status")
+        self.ids = importlib.import_module("rdc_fix_work.core.ids")
+
+    def _make_report(self):
+        finding = self.result.DiagnosticFinding(
+            check_id=self.ids.RDC_PROJ_002,
+            title_key="proj.filepath.absolute.title",
+            message_key="proj.filepath.absolute.message",
+            default_severity=self.severity.Severity.INFORMATION,
+            message_args={"path": "//project.blend"},
+            confidence=self.confidence.Confidence.HIGH,
+            evidence={"path_kind": "blender_relative"},
+        )
+        checks = (
+            self.result.CheckExecution(
+                check_id=self.ids.RDC_PROJ_001,
+                status=self.status.ExecutionStatus.PASSED,
+            ),
+            self.result.CheckExecution(
+                check_id=self.ids.RDC_PROJ_002,
+                status=self.status.ExecutionStatus.WITH_FINDINGS,
+                findings=(finding,),
+            ),
+            self.result.CheckExecution(
+                check_id=self.ids.RDC_PROJ_003,
+                status=self.status.ExecutionStatus.SKIPPED,
+            ),
+            self.result.CheckExecution(
+                check_id=self.ids.RDC_OUT_001,
+                status=self.status.ExecutionStatus.UNVERIFIABLE,
+            ),
+            self.result.CheckExecution(
+                check_id=self.ids.RDC_OUT_002,
+                status=self.status.ExecutionStatus.EXECUTION_ERROR,
+                execution_error=(
+                    r"RuntimeError: failed to inspect C:\\Users\\tester\\secret\\scene.blend"
+                ),
+            ),
+        )
+        return types.SimpleNamespace(
+            checks=checks,
+            summary=self.result.compute_summary(checks),
+        )
+
+    def test_runtime_report_preserves_all_execution_statuses_and_counts(self):
+        state = self.runtime.RuntimeAuditState()
+        state.set_report(self._make_report(), lambda key, **args: key)
+
+        self.assertTrue(state.has_report)
+        self.assertEqual(state.executed, 4)
+        self.assertEqual(state.passed, 1)
+        self.assertEqual(state.with_findings, 1)
+        self.assertEqual(state.skipped, 1)
+        self.assertEqual(state.unverifiable, 1)
+        self.assertEqual(state.execution_errors, 1)
+        self.assertEqual(state.info, 1)
+        self.assertEqual(
+            [row.status for row in state.executions],
+            ["PASSED", "WITH_FINDINGS", "SKIPPED", "UNVERIFIABLE", "EXECUTION_ERROR"],
+        )
+
+    def test_information_finding_is_preserved_as_canonical_severity(self):
+        state = self.runtime.RuntimeAuditState()
+        state.set_report(self._make_report(), lambda key, **args: key)
+
+        self.assertEqual(len(state.findings), 1)
+        self.assertEqual(state.findings[0].severity, "INFORMATION")
+
+    def test_execution_error_redacts_windows_absolute_paths(self):
+        state = self.runtime.RuntimeAuditState()
+        state.set_report(self._make_report(), lambda key, **args: key)
+
+        row = state.executions[-1]
+        self.assertIn("[local path]", row.execution_error)
+        self.assertNotIn("C:\\\\Users\\\\tester", row.execution_error)
+
+    def test_information_filter_uses_canonical_severity(self):
+        panel_runtime = importlib.import_module("rdc_fix_work.ui.runtime_state")
+        visible = panel_runtime.finding_is_visible(
+            "INFORMATION",
+            show_errors=True,
+            show_warnings=True,
+            show_information=True,
+        )
+        hidden = panel_runtime.finding_is_visible(
+            "INFORMATION",
+            show_errors=True,
+            show_warnings=True,
+            show_information=False,
+        )
+        self.assertTrue(visible)
+        self.assertFalse(hidden)
+
+    def test_unverifiable_and_execution_error_are_not_silently_hidden(self):
+        state = self.runtime.RuntimeAuditState()
+        state.set_report(self._make_report(), lambda key, **args: key)
+        statuses = {row.status for row in state.executions}
+        self.assertIn("UNVERIFIABLE", statuses)
+        self.assertIn("EXECUTION_ERROR", statuses)
+        self.assertEqual(state.execution_errors, 1)
+        self.assertEqual(state.unverifiable, 1)
+
+    def test_clear_report_resets_execution_and_severity_counters(self):
+        state = self.runtime.RuntimeAuditState()
+        state.set_report(self._make_report(), lambda key, **args: key)
+        state.clear_report()
+
+        self.assertFalse(state.has_report)
+        self.assertEqual(state.executions, ())
+        self.assertEqual(state.findings, ())
+        self.assertEqual(state.executed, 0)
+        self.assertEqual(state.skipped, 0)
+        self.assertEqual(state.unverifiable, 0)
+        self.assertEqual(state.execution_errors, 0)
+        self.assertEqual(state.info, 0)
+
+    def test_panel_renders_all_non_passed_execution_states(self):
+        panel_source = (PACKAGE_ROOT / "ui" / "panels.py").read_text(encoding="utf-8")
+        for token in (
+            '"WITH_FINDINGS"',
+            '"SKIPPED"',
+            '"UNVERIFIABLE"',
+            '"EXECUTION_ERROR"',
+            '"INFORMATION"',
+            'state.execution_errors',
+            'state.unverifiable',
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, panel_source)
+
+    def test_panel_draw_displays_status_counts_and_non_passed_rows(self):
+        self.runtime.get_runtime_state().set_report(
+            self._make_report(), lambda key, **args: key
+        )
+        panels = importlib.import_module("rdc_fix_work.ui.panels")
+
+        class Layout:
+            def __init__(self, labels=None):
+                self.labels = labels if labels is not None else []
+                self.alignment = None
+                self.scale_y = 1.0
+
+            def column(self, *args, **kwargs):
+                return self
+
+            def row(self, *args, **kwargs):
+                return self
+
+            def box(self, *args, **kwargs):
+                return self
+
+            def separator(self):
+                return None
+
+            def operator(self, *args, **kwargs):
+                return None
+
+            def prop(self, *args, **kwargs):
+                return None
+
+            def label(self, text="", **kwargs):
+                self.labels.append(str(text))
+
+        wm = types.SimpleNamespace(
+            rdc_profile="LOCAL_WORKSTATION",
+            rdc_scope_type="FULL",
+            rdc_filter_errors=True,
+            rdc_filter_warnings=True,
+            rdc_filter_info=True,
+        )
+        panel = panels.RDC_PT_main_panel()
+        panel.layout = Layout()
+        panel.draw(types.SimpleNamespace(window_manager=wm))
+        rendered_text = "\\n".join(panel.layout.labels)
+
+        for expected in (
+            "Check Execution Status",
+            "Executed: 4",
+            "Passed: 1",
+            "With findings: 1",
+            "Skipped: 1",
+            "Unverifiable: 1",
+            "Execution errors: 1",
+            "RDC-PROJ-003: Skipped",
+            "RDC-OUT-001: Unverifiable",
+            "RDC-OUT-002: Execution error",
+            "Finding Severity",
+            "Information: 1",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, rendered_text)
+
 
 
 if __name__ == "__main__":

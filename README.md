@@ -63,3 +63,13 @@ This project is licensed under the GPL-3.0-or-later License. See the [LICENSE.tx
 ## Runtime-only UI state (1.0.2)
 
 RDC does not attach a `PropertyGroup` or `PointerProperty` to `Scene` or `WindowManager`. Profile, scope and filter controls are scalar `WindowManager` RNA properties with custom getters/setters backed by Python in-memory state. Report counters and findings are held in the extension runtime and reset when the extension is unregistered/reloaded.
+
+
+## Execution status reporting (1.0.3)
+
+The report UI distinguishes check execution outcomes (PASSED, WITH_FINDINGS,
+SKIPPED, UNVERIFIABLE, EXECUTION_ERROR) from finding severity
+(ERROR, WARNING, INFORMATION). Checks that could not be verified or that
+failed during execution remain visible even when they produce no diagnostic
+finding. Execution errors shown in the panel have common absolute path forms
+redacted.

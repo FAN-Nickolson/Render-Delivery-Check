@@ -5,7 +5,7 @@
 import bpy  # type: ignore
 from bpy.types import Panel
 
-from .runtime_state import get_runtime_state
+from .runtime_state import get_runtime_state, finding_is_visible
 
 
 class RDC_PT_main_panel(Panel):
@@ -27,22 +27,62 @@ class RDC_PT_main_panel(Panel):
         layout.operator("rdc.run_audit", icon='PLAY')
         layout.separator()
 
-        row = layout.row()
-        row.alignment = 'CENTER'
-        row.label(text=f"Passed: {state.passed}", icon='CHECKMARK')
-        row.label(text=f"Errors: {state.errors}", icon='CANCEL')
+        if state.has_report:
+            status_box = layout.box()
+            status_box.label(text="Check Execution Status")
 
-        row = layout.row()
-        row.alignment = 'CENTER'
-        row.label(text=f"Warnings: {state.warnings}", icon='ERROR')
-        row.label(text=f"Info: {state.info}", icon='INFO')
+            row = status_box.row(align=True)
+            row.label(text=f"Executed: {state.executed}")
+            row.label(text=f"Passed: {state.passed}", icon='CHECKMARK')
+
+            row = status_box.row(align=True)
+            row.label(text=f"With findings: {state.with_findings}", icon='INFO')
+            row.label(text=f"Skipped: {state.skipped}", icon='PAUSE')
+
+            row = status_box.row(align=True)
+            row.label(text=f"Unverifiable: {state.unverifiable}", icon='QUESTION')
+            row.label(
+                text=f"Execution errors: {state.execution_errors}",
+                icon='CANCEL',
+            )
+
+            non_passed = [
+                execution for execution in state.executions
+                if execution.status != "PASSED"
+            ]
+            if non_passed:
+                details = status_box.column(align=True)
+                details.label(text="Checks requiring attention:")
+                status_labels = {
+                    "WITH_FINDINGS": ("Findings reported", "INFO"),
+                    "SKIPPED": ("Skipped", "PAUSE"),
+                    "UNVERIFIABLE": ("Unverifiable", "QUESTION"),
+                    "EXECUTION_ERROR": ("Execution error", "CANCEL"),
+                }
+                for execution in non_passed:
+                    label, icon = status_labels.get(
+                        execution.status, (execution.status.title(), "QUESTION")
+                    )
+                    item = details.row(align=True)
+                    item.label(text=f"{execution.check_id}: {label}", icon=icon)
+                    if execution.execution_error:
+                        details.label(text=execution.execution_error)
+            else:
+                status_box.label(text="All requested checks passed.", icon='CHECKMARK')
+
+            severity_box = layout.box()
+            severity_box.label(text="Finding Severity")
+            row = severity_box.row(align=True)
+            row.label(text=f"Errors: {state.errors}", icon='CANCEL')
+            row.label(text=f"Warnings: {state.warnings}", icon='ERROR')
+            row.label(text=f"Information: {state.info}", icon='INFO')
 
         layout.separator()
         row = layout.row(align=True)
         row.label(text="Filters:")
         row.prop(wm, "rdc_filter_errors", toggle=True, text="Errors", icon='CANCEL')
         row.prop(wm, "rdc_filter_warnings", toggle=True, text="Warnings", icon='ERROR')
-        row.prop(wm, "rdc_filter_info", toggle=True, text="Info", icon='INFO')
+        row.prop(wm, "rdc_filter_info", toggle=True, text="Information", icon='INFO')
 
         layout.separator()
         if state.findings:
@@ -51,11 +91,12 @@ class RDC_PT_main_panel(Panel):
             has_visible_findings = False
 
             for finding in state.findings:
-                if finding.severity == "ERROR" and not wm.rdc_filter_errors:
-                    continue
-                if finding.severity == "WARNING" and not wm.rdc_filter_warnings:
-                    continue
-                if finding.severity == "INFORMATION" and not wm.rdc_filter_info:
+                if not finding_is_visible(
+                    finding.severity,
+                    show_errors=wm.rdc_filter_errors,
+                    show_warnings=wm.rdc_filter_warnings,
+                    show_information=wm.rdc_filter_info,
+                ):
                     continue
 
                 has_visible_findings = True
@@ -77,7 +118,16 @@ class RDC_PT_main_panel(Panel):
             if not has_visible_findings:
                 box.label(text="No findings match the active filters.", icon='INFO')
         elif state.has_report:
-            layout.label(text="No diagnostic findings.", icon='CHECKMARK')
+            if state.skipped or state.unverifiable or state.execution_errors:
+                layout.label(
+                    text=(
+                        "No findings were reported. Review execution "
+                        "statuses above."
+                    ),
+                    icon='INFO',
+                )
+            else:
+                layout.label(text="No diagnostic findings.", icon='CHECKMARK')
         else:
             layout.label(text="No audit has been run in this session yet.", icon='INFO')
 

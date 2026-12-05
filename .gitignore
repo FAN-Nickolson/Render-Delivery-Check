@@ -27,11 +27,11 @@ wheels/
 htmlcov/
 
 # --- Blender ---
-# Не коммитим локальные тестовые .blend файлы и бэкапы
+
 *.blend1
 *.blend2
 *.blend3
-# Если хочешь добавить тестовые .blend, удали строку ниже
+
 *.blend
 
 # --- IDEs / Editors ---
@@ -45,5 +45,5 @@ htmlcov/
 Thumbs.db
 
 # --- Project Builds ---
-# Игнорируем собранные ZIP-архивы (они должны быть в GitHub Releases)
+
 *.zip
