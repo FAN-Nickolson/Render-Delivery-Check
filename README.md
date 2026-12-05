@@ -8,15 +8,16 @@ Render Delivery Check is a read-only Blender Extension designed to audit `.blend
 
 - **Read-Only Guarantee:** RDC never modifies your scene, objects, materials, or files. It only observes.
 - **Profile-Aware:** Choose how strict the audit should be:
-  - *Local Workstation:* Ideal for local renders.
-  - *Network Render Farm:* Flags absolute paths and missing network resources.
-  - *Portable Project:* Ensures everything is packed or relative.
+  - _Local Workstation:_ Ideal for local renders.
+  - _Network Render Farm:_ Flags absolute paths and missing network resources.
+  - _Portable Project:_ Ensures everything is packed or relative.
 - **14 Built-in Checks:** Covers Project integrity, Render Output, Scene & Camera, Compositor, and External Dependencies.
 - **Clear UI:** Displays errors, warnings, and info directly in the 3D Viewport sidebar with quick filters.
 
 ## Installation
 
 ### Via Blender Extensions (Recommended)
+
 1. Download the latest `render_delivery_check.zip` from the Releases page.
 2. Open Blender (4.5 LTS or 5.2+).
 3. Go to `Edit > Preferences > Get Extensions`.
@@ -24,6 +25,7 @@ Render Delivery Check is a read-only Blender Extension designed to audit `.blend
 5. Select the ZIP file. The panel will appear in the 3D Viewport Sidebar (press `N`).
 
 ### From Source (For Developers)
+
 1. Clone this repository.
 2. Ensure you have `pytest` installed (`pip install pytest`).
 3. Run the test suite: `python -m pytest -v`.
