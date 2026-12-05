@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Render Delivery Check contributors
+"""Canonical check-ID prefixes and module mapping."""
+
+from __future__ import annotations
+from enum import Enum
+
+
+class ModuleName(str, Enum):
+    PROJECT = "project"
+    RENDER_OUTPUT = "render_output"
+    SCENE_CAMERA = "scene_camera"
+    COMPOSITOR = "compositor"
+    EXTERNAL_DEPENDENCIES = "external_dependencies"
+    ENVIRONMENT = "environment"
+
+
+PREFIX_TO_MODULE: dict[str, ModuleName] = {
+    "RDC-PROJ": ModuleName.PROJECT,
+    "RDC-OUT": ModuleName.RENDER_OUTPUT,
+    "RDC-SCENE": ModuleName.SCENE_CAMERA,
+    "RDC-COMP": ModuleName.COMPOSITOR,
+    "RDC-EXT": ModuleName.EXTERNAL_DEPENDENCIES,
+    "RDC-ENV": ModuleName.ENVIRONMENT,
+}
+
+TOMBSTONED_CHECK_IDS: frozenset[str] = frozenset({
+    "RDC-COMP-012",
+    "RDC-CAM-001", "RDC-CAM-002", "RDC-CAM-003", "RDC-CAM-004",
+    "RDC-CAM-005", "RDC-CAM-006", "RDC-CAM-007", "RDC-CAM-008",
+    "RDC-CAM-009", "RDC-CAM-010", "RDC-CAM-011", "RDC-CAM-012",
+    "RDC-CAM-013", "RDC-CAM-014",
+})
+
+# --- MVP Checks: PROJECT ---
+RDC_PROJ_001 = "RDC-PROJ-001"  # Project saved state
+RDC_PROJ_002 = "RDC-PROJ-002"  # Project filepath
+RDC_PROJ_003 = "RDC-PROJ-003"  # Saved project path availability
+
+# --- MVP Checks: RENDER OUTPUT ---
+RDC_OUT_001 = "RDC-OUT-001"  # Output path defined
+RDC_OUT_002 = "RDC-OUT-002"  # Output path type (absolute/relative)
+RDC_OUT_003 = "RDC-OUT-003"  # Output directory availability
+
+# --- MVP Checks: SCENE & CAMERA ---
+RDC_SCENE_001 = "RDC-SCENE-001"  # Active scene available
+RDC_SCENE_002 = "RDC-SCENE-002"  # Active scene render camera
+RDC_SCENE_003 = "RDC-SCENE-003"  # Camera object validity
+
+# --- MVP Checks: COMPOSITOR ---
+RDC_COMP_001 = "RDC-COMP-001"  # Compositor enabled state (Info)
+RDC_COMP_003 = "RDC-COMP-003"  # Composite output node (Error)
+
+# --- MVP Checks: EXTERNAL DEPENDENCIES ---
+RDC_EXT_001 = "RDC-EXT-001"  # Missing image files
+RDC_EXT_002 = "RDC-EXT-002"  # Packed images state
+
+# --- MVP Checks: ENVIRONMENT ---
+RDC_ENV_001 = "RDC-ENV-001"  # Blender version
+
+
+def module_for_check_id(check_id: str) -> ModuleName:
+    if check_id in TOMBSTONED_CHECK_IDS:
+        raise ValueError(f"Tombstoned check_id cannot be used: {check_id!r}")
+
+    parts = check_id.split("-")
+    if len(parts) < 3 or parts[0] != "RDC":
+        raise ValueError(f"Malformed check_id: {check_id!r}")
+
+    prefix = f"{parts[0]}-{parts[1]}"
+
+    try:
+        return PREFIX_TO_MODULE[prefix]
+    except KeyError as exc:
+        msg = f"Unknown module prefix in check_id: {check_id!r}"
+        raise ValueError(msg) from exc

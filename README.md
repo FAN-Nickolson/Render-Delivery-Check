@@ -1,2 +1,61 @@
-# Render-Delivery-Check
-Read-only scene delivery diagnostics for Blender.
+# Render Delivery Check (RDC)
+
+**Read-only scene delivery diagnostics for Blender.**
+
+Render Delivery Check is a read-only Blender Extension designed to audit `.blend` projects before they are sent to a render farm or another workstation. It identifies missing textures, absolute paths, missing cameras, and other common reasons why a render might fail on a remote machine.
+
+## Features
+
+- **Read-Only Guarantee:** RDC never modifies your scene, objects, materials, or files. It only observes.
+- **Profile-Aware:** Choose how strict the audit should be:
+  - *Local Workstation:* Ideal for local renders.
+  - *Network Render Farm:* Flags absolute paths and missing network resources.
+  - *Portable Project:* Ensures everything is packed or relative.
+- **14 Built-in Checks:** Covers Project integrity, Render Output, Scene & Camera, Compositor, and External Dependencies.
+- **Clear UI:** Displays errors, warnings, and info directly in the 3D Viewport sidebar with quick filters.
+
+## Installation
+
+### Via Blender Extensions (Recommended)
+1. Download the latest `render_delivery_check.zip` from the Releases page.
+2. Open Blender (4.5 LTS or 5.2+).
+3. Go to `Edit > Preferences > Get Extensions`.
+4. Click the gear icon (or dropdown arrow) in the top right corner and select **Install from Disk**.
+5. Select the ZIP file. The panel will appear in the 3D Viewport Sidebar (press `N`).
+
+### From Source (For Developers)
+1. Clone this repository.
+2. Ensure you have `pytest` installed (`pip install pytest`).
+3. Run the test suite: `python -m pytest -v`.
+4. Zip the contents of the folder (not the folder itself) and install via "Install from Disk".
+
+## Usage
+
+1. Open your `.blend` project.
+2. Press `N` in the 3D Viewport to open the Sidebar.
+3. Go to the **RDC** tab.
+4. Select your **Delivery Profile**.
+5. Choose the **Audit Scope** (Full Audit or specific modules).
+6. Click **Run Audit**.
+7. Review the findings. Use the filter buttons to hide or show Errors, Warnings, and Info.
+
+## Diagnostic Modules
+
+RDC currently implements the following MVP checks:
+
+- **Project (`PROJ`):** Saved state, filepath type, local file existence.
+- **Render Output (`OUT`):** Output path validity, directory existence.
+- **Scene & Camera (`SCENE`):** Active camera presence, render visibility.
+- **Compositor (`COMP`):** Node tree state, Composite Output node presence.
+- **External Dependencies (`EXT`):** Missing image files, packed image stats.
+- **Environment (`ENV`):** Blender version context.
+
+## Compatibility
+
+- Blender 4.5 LTS
+- Blender 5.2 LTS
+- Blender 5.3+
+
+## License
+
+This project is licensed under the GPL-3.0-or-later License. See the [LICENSE](LICENSE) file for details.

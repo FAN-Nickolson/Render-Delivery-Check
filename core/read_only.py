@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Render Delivery Check contributors
+"""Read-only contract and inspection-layer protocols."""
+
+from __future__ import annotations
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+from typing import Any, Callable, Mapping, Optional, Protocol, Tuple
+
+
+class ResourceKind(str, Enum):
+    IMAGE = "image"
+    IMAGE_SEQUENCE = "image_sequence"
+    MOVIE = "movie"
+    SOUND = "sound"
+    FONT = "font"
+    LIBRARY = "library"
+    CACHE = "cache"
+    VOLUME = "volume"
+
+
+class UsageClass(str, Enum):
+    ACTIVE = "active"
+    INDIRECT = "indirect"
+    INACTIVE = "inactive"
+    UNUSED = "unused"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class ResourceId:
+    kind: ResourceKind
+    name: str
+    library: Optional[str] = None
+    file_path: Optional[str] = None
+
+
+class BlenderInspector(Protocol):
+    def blender_version(self) -> str: ...
+    def project_filepath(self) -> str: ...
+    def project_is_dirty(self) -> bool: ...
+
+    # --- MVP v2 Methods ---
+    def file_version(self) -> str: ...
+    def packed_images_count(self) -> int: ...
+    # ----------------------
+
+    def render_engine(self) -> str: ...
+    def output_path(self) -> str: ...
+    def resolution(self) -> Tuple[int, int, int]: ...
+    def frame_range(self) -> Tuple[int, int, int]: ...
+
+    def active_scene_name(self) -> Optional[str]: ...
+    def active_camera_name(self) -> Optional[str]: ...
+    def camera_is_hidden(self, name: str) -> bool: ...
+    def view_layers(self) -> Tuple[str, ...]: ...
+
+    def compositor_enabled(self) -> bool: ...
+    def composite_node_present(self) -> bool: ...
+    def composite_node_muted(self) -> bool: ...
+
+    def used_images(self) -> Tuple[ResourceId, ...]: ...
+    def libraries(self) -> Tuple[ResourceId, ...]: ...
+    def movie_clips(self) -> Tuple[ResourceId, ...]: ...
+    def sounds(self) -> Tuple[ResourceId, ...]: ...
+    def fonts(self) -> Tuple[ResourceId, ...]: ...
+    def volumes(self) -> Tuple[ResourceId, ...]: ...
+    def caches(self) -> Tuple[ResourceId, ...]: ...
+
+
+class FilesystemInspector(Protocol):
+    def exists(self, path: str) -> bool: ...
+    def is_dir(self, path: str) -> bool: ...
+    def is_file(self, path: str) -> bool: ...
+    def is_link(self, path: str) -> bool: ...
+    def size(self, path: str) -> Optional[int]: ...
+    def mtime(self, path: str) -> Optional[float]: ...
+    def metadata_access_denied(self, path: str) -> bool: ...
+    def same_file(self, a: str, b: str) -> bool: ...
+
+
+class PathResolver(Protocol):
+    def resolve(self, raw_path: str) -> Optional[str]: ...
+    def project_root(self) -> Optional[str]: ...
+    def is_absolute(self, path: str) -> bool: ...
+
+
+class ResourceIndex(Protocol):
+    def classify(self, resource: ResourceId) -> UsageClass: ...
+
+
+@dataclass(frozen=True)
+class AuditContext:
+    audit_id: str
+    started_at: datetime
+    product_version: str
+    blender_version: str
+    blender: BlenderInspector
+    filesystem: FilesystemInspector
+    paths: PathResolver
+    resources: ResourceIndex
+
+
+@dataclass(frozen=True)
+class CheckContext:
+    audit_id: str
+    blender: BlenderInspector
+    filesystem: FilesystemInspector
+    paths: PathResolver
+    resources: ResourceIndex
+
+
+@dataclass(frozen=True)
+class ProfilePolicyContext:
+    profile_id: str
+    policy_table: Mapping[str, Mapping[str, Any]]
+
+
+class ReadOnlyViolation(RuntimeError):
+    pass
+
+
+def read_only_check(fn: Callable[..., Any]) -> Callable[..., Any]:
+    setattr(fn, "__rdc_read_only__", True)
+    return fn
+
+
+def mark_check(
+    check_id: str,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+        from .ids import module_for_check_id
+        module_for_check_id(check_id)
+        setattr(fn, "__check_id__", check_id)
+        return fn
+    return decorator
