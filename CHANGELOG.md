@@ -18,3 +18,16 @@
 - Added `tools/blender_p0_smoke_test.py` for read-only verification inside an installed Blender session.
 - Python compile check and Blender Extension Manifest parsing are included in the build verification.
 - Real Blender install/runtime verification remains required for Blender 4.5 LTS, 5.2 LTS, and 5.3.
+
+
+## 1.0.2 — Runtime-only UI state follow-up
+
+### Fixed
+- Removed `WindowManager.rdc_props` PointerProperty after Blender 5.2.3 user testing showed that merely reading it changed `bpy.data.is_dirty` on a clean project.
+- Removed the UI `PropertyGroup` classes. Profile, scope and filter controls now use scalar RNA properties with custom `get`/`set` callbacks backed by Python runtime memory.
+- Moved audit counters and finding rows into a Python runtime-state model.
+- Updated the Blender smoke test to capture dirty state before reading any RDC controls and immediately after property reads, then after each audit scope.
+
+### Verification
+- 17 standard-library regression tests pass in the build environment.
+- Blender runtime verification of the 1.0.2 callback-backed properties is still required.

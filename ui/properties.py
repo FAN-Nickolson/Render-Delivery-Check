@@ -1,126 +1,126 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Render Delivery Check contributors
-"""UI Properties for RDC."""
+"""Non-persistent RNA controls backed by Python runtime memory.
+
+The properties defined here use custom get/set callbacks, so Blender does
+not use its default ID-property storage for them. Report rows and counters
+live in ui.runtime_state and are never stored on Scene/WindowManager.
+"""
 
 import bpy  # type: ignore
-from bpy.types import PropertyGroup
-from bpy.props import (
-    StringProperty,
-    IntProperty,
-    CollectionProperty,
-    EnumProperty,
-    BoolProperty,
-)
 
 from ..core.ids import ModuleName
+from .runtime_state import get_runtime_state, reset_runtime_state
 
 
-class RDC_FindingProperty(PropertyGroup):
-    """Stores one diagnostic finding for the UI."""
-    severity: StringProperty(name="Severity")
-    check_id: StringProperty(name="Check ID")
-    title: StringProperty(name="Title")
-    message: StringProperty(name="Message")
-    recommendation: StringProperty(name="Recommendation")
-    confidence: StringProperty(name="Confidence")
+PROFILE_ITEMS = (
+    ("LOCAL_WORKSTATION", "Local Workstation", "Check for current machine", 0),
+    ("NETWORK_RENDER_FARM", "Network Render Farm", "Check for remote farm", 1),
+    ("PORTABLE_PROJECT", "Portable Project", "Check for portable delivery", 2),
+)
+
+SCOPE_ITEMS = (
+    ("FULL", "Full Audit", "Run all checks", 0),
+    (ModuleName.PROJECT.value, "Project", "Run project checks", 1),
+    (ModuleName.RENDER_OUTPUT.value, "Render Output", "Run output checks", 2),
+    (ModuleName.SCENE_CAMERA.value, "Scene & Camera", "Run camera checks", 3),
+    (ModuleName.COMPOSITOR.value, "Compositor", "Run compositor checks", 4),
+    (ModuleName.EXTERNAL_DEPENDENCIES.value, "External Dependencies", "Run external checks", 5),
+    (ModuleName.ENVIRONMENT.value, "Environment", "Run environment checks", 6),
+)
+
+_PROFILE_BY_NUMBER = {item[3]: item[0] for item in PROFILE_ITEMS}
+_PROFILE_NUMBER_BY_ID = {item[0]: item[3] for item in PROFILE_ITEMS}
+_SCOPE_BY_NUMBER = {item[3]: item[0] for item in SCOPE_ITEMS}
+_SCOPE_NUMBER_BY_ID = {item[0]: item[3] for item in SCOPE_ITEMS}
 
 
-class RDC_Properties(PropertyGroup):
-    """Stores the audit report state."""
-    profile: EnumProperty(
-        name="Delivery Profile",
-        items=[
-            (
-                'LOCAL_WORKSTATION',
-                "Local Workstation",
-                "Check for current machine",
-            ),
-            (
-                'NETWORK_RENDER_FARM',
-                "Network Render Farm",
-                "Check for remote farm",
-            ),
-            (
-                'PORTABLE_PROJECT',
-                "Portable Project",
-                "Check for portable delivery",
-            ),
-        ],
-        default='LOCAL_WORKSTATION'
+# These individual scalar properties replace the WindowManager PointerProperty.
+# Custom get/set callbacks bypass Blender's IDProperty-backed default storage.
+WINDOW_MANAGER_PROPERTIES = (
+    "rdc_profile",
+    "rdc_scope_type",
+    "rdc_filter_errors",
+    "rdc_filter_warnings",
+    "rdc_filter_info",
+)
+
+
+def _get_profile(_self):
+    return _PROFILE_NUMBER_BY_ID.get(get_runtime_state().profile, 0)
+
+
+def _set_profile(_self, value):
+    get_runtime_state().profile = _PROFILE_BY_NUMBER.get(
+        int(value), "LOCAL_WORKSTATION"
     )
 
-    scope_type: EnumProperty(
-        name="Audit Scope",
-        items=[
-            ('FULL', "Full Audit", "Run all checks"),
-            (ModuleName.PROJECT.value, "Project", "Run project checks"),
-            (
-                ModuleName.RENDER_OUTPUT.value,
-                "Render Output",
-                "Run output checks",
-            ),
-            (
-                ModuleName.SCENE_CAMERA.value,
-                "Scene & Camera",
-                "Run camera checks",
-            ),
-            (
-                ModuleName.COMPOSITOR.value,
-                "Compositor",
-                "Run compositor checks",
-            ),
-            (
-                ModuleName.EXTERNAL_DEPENDENCIES.value,
-                "External Dependencies",
-                "Run external checks",
-            ),
-            (
-                ModuleName.ENVIRONMENT.value,
-                "Environment",
-                "Run environment checks",
-            ),
-        ],
-        default='FULL'
-    )
 
-    # Filters
-    filter_errors: BoolProperty(name="Errors", default=True)
-    filter_warnings: BoolProperty(name="Warnings", default=True)
-    filter_info: BoolProperty(name="Info", default=True)
+def _get_scope_type(_self):
+    return _SCOPE_NUMBER_BY_ID.get(get_runtime_state().scope_type, 0)
 
-    # Summary Counters
-    passed: IntProperty(default=0)
-    errors: IntProperty(default=0)
-    warnings: IntProperty(default=0)
-    info: IntProperty(default=0)
 
-    # Findings List
-    findings: CollectionProperty(type=RDC_FindingProperty)
-    active_finding_index: IntProperty(default=0)
+def _set_scope_type(_self, value):
+    get_runtime_state().scope_type = _SCOPE_BY_NUMBER.get(int(value), "FULL")
+
+
+def _make_bool_getter(field_name):
+    def getter(_self):
+        return bool(getattr(get_runtime_state(), field_name))
+    return getter
+
+
+def _make_bool_setter(field_name):
+    def setter(_self, value):
+        setattr(get_runtime_state(), field_name, bool(value))
+    return setter
+
+
+def _remove_legacy_properties():
+    # Remove old descriptors, but never inspect or modify values inside a Scene.
+    if hasattr(bpy.types.Scene, "rdc_props"):
+        del bpy.types.Scene.rdc_props
+    if hasattr(bpy.types.WindowManager, "rdc_props"):
+        del bpy.types.WindowManager.rdc_props
+
+    for name in WINDOW_MANAGER_PROPERTIES:
+        if hasattr(bpy.types.WindowManager, name):
+            delattr(bpy.types.WindowManager, name)
 
 
 def register():
-    # Remove the legacy 1.0.0 RNA property during an in-session upgrade.
-    # This unregisters the old Scene property definition; it does not write
-    # or clear any Scene datablock values.
-    if hasattr(bpy.types.Scene, "rdc_props"):
-        del bpy.types.Scene.rdc_props
+    _remove_legacy_properties()
+    reset_runtime_state()
 
-    bpy.utils.register_class(RDC_FindingProperty)
-    bpy.utils.register_class(RDC_Properties)
-
-    # WindowManager is session-level UI state and is not serialized into the .blend.
-    # RDC must not attach or write audit state to Scene datablocks.
-    bpy.types.WindowManager.rdc_props = bpy.props.PointerProperty(
-        type=RDC_Properties
+    bpy.types.WindowManager.rdc_profile = bpy.props.EnumProperty(
+        name="Delivery Profile",
+        items=PROFILE_ITEMS,
+        get=_get_profile,
+        set=_set_profile,
+    )
+    bpy.types.WindowManager.rdc_scope_type = bpy.props.EnumProperty(
+        name="Audit Scope",
+        items=SCOPE_ITEMS,
+        get=_get_scope_type,
+        set=_set_scope_type,
+    )
+    bpy.types.WindowManager.rdc_filter_errors = bpy.props.BoolProperty(
+        name="Errors",
+        get=_make_bool_getter("filter_errors"),
+        set=_make_bool_setter("filter_errors"),
+    )
+    bpy.types.WindowManager.rdc_filter_warnings = bpy.props.BoolProperty(
+        name="Warnings",
+        get=_make_bool_getter("filter_warnings"),
+        set=_make_bool_setter("filter_warnings"),
+    )
+    bpy.types.WindowManager.rdc_filter_info = bpy.props.BoolProperty(
+        name="Info",
+        get=_make_bool_getter("filter_info"),
+        set=_make_bool_setter("filter_info"),
     )
 
 
 def unregister():
-    if hasattr(bpy.types.WindowManager, "rdc_props"):
-        del bpy.types.WindowManager.rdc_props
-    # Also remove the legacy 1.0.0 property definition if still registered.
-    if hasattr(bpy.types.Scene, "rdc_props"):
-        del bpy.types.Scene.rdc_props
-    bpy.utils.unregister_class(RDC_Properties)
-    bpy.utils.unregister_class(RDC_FindingProperty)
+    _remove_legacy_properties()
+    reset_runtime_state()

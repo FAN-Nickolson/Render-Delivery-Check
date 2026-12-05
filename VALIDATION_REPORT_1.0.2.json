@@ -1,0 +1,11 @@
+{
+  "product": "Render Delivery Check",
+  "version": "1.0.2",
+  "schema_version": "1.0.0",
+  "python_files": 31,
+  "python_ast_parse": "PASS",
+  "manifest_toml_parse": "PASS",
+  "source_regression_tests": 17,
+  "runtime_blender_verification": "PENDING",
+  "p0_1_design": "Runtime state held in Python; WindowManager scalar RNA controls use custom get/set callbacks"
+}

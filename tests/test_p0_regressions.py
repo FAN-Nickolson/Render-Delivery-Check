@@ -20,7 +20,7 @@ from tempfile import TemporaryDirectory
 
 
 # The package root imports bpy. This stub is sufficient for pure-Python tests
-# and for verifying where the UI PropertyGroup is attached.
+# and for verifying callback-backed UI property registration.
 def _install_bpy_stub() -> None:
     if "bpy" in sys.modules:
         return
@@ -245,43 +245,76 @@ class UiScopeAndReadOnlyStateTests(unittest.TestCase):
     def setUp(self):
         self.ids = importlib.import_module("rdc_fix_work.core.ids")
         self.properties = importlib.import_module("rdc_fix_work.ui.properties")
+        self.runtime = importlib.import_module("rdc_fix_work.ui.runtime_state")
         self.bpy = sys.modules["bpy"]
 
     def test_every_module_scope_value_maps_to_module_enum(self):
-        annotation = self.properties.RDC_Properties.__annotations__["scope_type"]
-        enum_items = annotation["items"]
-        scope_values = {item[0] for item in enum_items}
-
         for module in self.ids.ModuleName:
             with self.subTest(module=module):
-                self.assertIn(module.value, scope_values)
+                self.assertIn(
+                    module.value,
+                    {item[0] for item in self.properties.SCOPE_ITEMS},
+                )
                 self.assertIs(self.ids.ModuleName(module.value), module)
 
-    def test_ui_properties_are_attached_to_window_manager_not_scene(self):
-        # Simulate the legacy 1.0.0 property still being registered during upgrade.
+    def test_no_scene_or_window_manager_pointer_property_is_registered(self):
         self.bpy.types.Scene.rdc_props = object()
+        self.bpy.types.WindowManager.rdc_props = object()
         self.properties.register()
         try:
-            self.assertTrue(
-                hasattr(self.bpy.types.WindowManager, "rdc_props")
-            )
             self.assertFalse(hasattr(self.bpy.types.Scene, "rdc_props"))
+            self.assertFalse(hasattr(self.bpy.types.WindowManager, "rdc_props"))
+            for name in self.properties.WINDOW_MANAGER_PROPERTIES:
+                self.assertTrue(hasattr(self.bpy.types.WindowManager, name))
         finally:
             self.properties.unregister()
-        self.assertFalse(hasattr(self.bpy.types.WindowManager, "rdc_props"))
 
-    def test_operator_has_no_undo_option_and_uses_window_manager_state(self):
-        operator_source = (
-            PACKAGE_ROOT / "ui" / "operators.py"
-        ).read_text(encoding="utf-8")
-        panel_source = (
-            PACKAGE_ROOT / "ui" / "panels.py"
-        ).read_text(encoding="utf-8")
-        self.assertIn("bl_options = {'REGISTER'}", operator_source)
-        self.assertNotIn("'UNDO'", operator_source)
-        self.assertIn("context.window_manager.rdc_props", operator_source)
-        self.assertIn("context.window_manager.rdc_props", panel_source)
+    def test_all_window_manager_properties_use_custom_get_set_callbacks(self):
+        self.properties.register()
+        try:
+            for name in self.properties.WINDOW_MANAGER_PROPERTIES:
+                with self.subTest(name=name):
+                    definition = getattr(self.bpy.types.WindowManager, name)
+                    self.assertIsNotNone(definition.get("get"))
+                    self.assertIsNotNone(definition.get("set"))
+        finally:
+            self.properties.unregister()
+
+    def test_enum_callbacks_store_state_only_in_runtime_model(self):
+        self.properties.register()
+        try:
+            wm_type = self.bpy.types.WindowManager
+            scope_prop = wm_type.rdc_scope_type
+            profile_prop = wm_type.rdc_profile
+            dummy = object()
+
+            scope_prop["set"](dummy, 1)
+            profile_prop["set"](dummy, 2)
+            self.assertEqual(self.runtime.get_runtime_state().scope_type, "project")
+            self.assertEqual(self.runtime.get_runtime_state().profile, "PORTABLE_PROJECT")
+            self.assertEqual(scope_prop["get"](dummy), 1)
+            self.assertEqual(profile_prop["get"](dummy), 2)
+        finally:
+            self.properties.unregister()
+
+    def test_boolean_callbacks_store_filters_in_runtime_model(self):
+        self.properties.register()
+        try:
+            prop = self.bpy.types.WindowManager.rdc_filter_errors
+            dummy = object()
+            prop["set"](dummy, False)
+            self.assertFalse(self.runtime.get_runtime_state().filter_errors)
+            self.assertFalse(prop["get"](dummy))
+        finally:
+            self.properties.unregister()
+
+    def test_operator_and_panel_do_not_access_pointer_property(self):
+        operator_source = (PACKAGE_ROOT / "ui" / "operators.py").read_text(encoding="utf-8")
+        panel_source = (PACKAGE_ROOT / "ui" / "panels.py").read_text(encoding="utf-8")
+        self.assertNotIn("context.window_manager.rdc_props", operator_source)
+        self.assertNotIn("context.window_manager.rdc_props", panel_source)
         self.assertNotIn("context.scene.rdc_props", operator_source + panel_source)
+        self.assertNotIn("'UNDO'", operator_source)
 
 
 if __name__ == "__main__":

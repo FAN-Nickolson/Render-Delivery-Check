@@ -6,7 +6,7 @@ Render Delivery Check is a read-only Blender Extension designed to audit `.blend
 
 ## Features
 
-- **Read-Only Guarantee:** RDC does not modify scene data, objects, materials, or project files. Temporary UI state is held by Blender WindowManager for the current session.
+- **Read-Only Guarantee:** RDC does not modify scene data, objects, materials, or project files. UI controls are backed by Python runtime memory and do not write their values to Blender ID properties.
 - **Profile-Aware:** Choose how strict the audit should be:
   - *Local Workstation:* Ideal for local renders.
   - *Network Render Farm:* Flags absolute paths and missing network resources.
@@ -59,3 +59,7 @@ RDC currently implements the following MVP checks:
 ## License
 
 This project is licensed under the GPL-3.0-or-later License. See the [LICENSE.txt](LICENSE.txt) file for details.
+
+## Runtime-only UI state (1.0.2)
+
+RDC does not attach a `PropertyGroup` or `PointerProperty` to `Scene` or `WindowManager`. Profile, scope and filter controls are scalar `WindowManager` RNA properties with custom getters/setters backed by Python in-memory state. Report counters and findings are held in the extension runtime and reset when the extension is unregistered/reloaded.
