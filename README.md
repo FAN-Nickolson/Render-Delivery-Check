@@ -73,3 +73,17 @@ SKIPPED, UNVERIFIABLE, EXECUTION_ERROR) from finding severity
 failed during execution remain visible even when they produce no diagnostic
 finding. Execution errors shown in the panel have common absolute path forms
 redacted.
+
+## Scene-scoped image dependency inventory (1.0.4)
+
+`RDC-EXT-001` no longer scans every entry in `bpy.data.images`. It inventories
+file-backed images referenced directly by materials assigned to objects in the
+active scene, the active scene World node tree, and the compositor tree when
+compositing is enabled. Objects explicitly disabled for rendering are excluded.
+
+Packed images remain part of the packed-resource check. Sequence, movie and
+tiled images are outside this check's current bounded scope. Nested node groups,
+Geometry Nodes, linked asset graphs and node-connectivity analysis are deferred
+to the complex dependency graph scope. When the same normalized missing path is
+referenced from more than one supported context, RDC emits one finding and
+preserves the references in `source_context` and `evidence`.

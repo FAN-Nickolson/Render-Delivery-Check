@@ -1,0 +1,45 @@
+{
+  "product": "Render Delivery Check",
+  "version": "1.0.4",
+  "schema_version": "1.0.0",
+  "scope": "P1-2 scene-scoped image dependency inventory",
+  "unit_tests": {
+    "count": 35,
+    "result": "PASS"
+  },
+  "python_files": 34,
+  "python_compile": "PASS",
+  "manifest_parse": "PASS",
+  "manifest_root_id": "render_delivery_check",
+  "p1_2_inventory": {
+    "scoped_contexts": [
+      "active_scene_object_materials",
+      "active_scene_world",
+      "enabled_active_scene_compositor"
+    ],
+    "excluded_from_ext_001": [
+      "orphaned_images",
+      "images_used_only_by_other_scenes",
+      "render_hidden_object_materials",
+      "packed_images",
+      "sequence_images",
+      "movie_images",
+      "tiled_images"
+    ],
+    "deduplicate_by": "normalized_resolved_path",
+    "preserve_source_context": true,
+    "nested_node_groups_and_geometry_nodes": "deferred_to_RDC-EXT-012",
+    "view_layer_collection_exclusion": "not_traversed_in_this_bounded_inventory"
+  },
+  "known_catalog_alignment_issue": {
+    "check_id": "RDC-EXT-002",
+    "code_mapping": "packed image reporting",
+    "revision_3_catalog_mapping": "linked library availability",
+    "status": "pre_existing; not changed in P1-2"
+  },
+  "blender_runtime_test": "pending_user_run",
+  "zip_integrity": "PASS",
+  "zip_file_count": 46,
+  "product_version_in_archive": "1.0.4",
+  "schema_version_in_archive": "1.0.0"
+}

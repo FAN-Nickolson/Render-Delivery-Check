@@ -5,7 +5,7 @@
 from __future__ import annotations
 import bpy  # type: ignore
 from typing import Optional, Tuple, Any, cast
-from ..core.read_only import ResourceId, ResourceKind
+from ..core.read_only import ResourceId, ResourceKind, ResourceReference
 
 
 class BlenderInspector:
@@ -85,22 +85,147 @@ class BlenderInspector:
         # TODO: Implement when compositor check requires it
         return False
 
-    def used_images(self) -> Tuple[ResourceId, ...]:
-        images = []
-        for img in bpy.data.images:
-            if getattr(img, "source", "") != "FILE":
-                continue
-            if getattr(img, "packed_file", None) is not None:
-                continue
+    @staticmethod
+    def _image_identity(image) -> int:
+        """Return a stable identity for one Blender Image datablock."""
+        pointer = getattr(image, "as_pointer", None)
+        if callable(pointer):
+            try:
+                value = pointer()
+                if value:
+                    return int(value)
+            except (ReferenceError, RuntimeError, TypeError, ValueError):
+                pass
+        return id(image)
 
-            images.append(
+    @staticmethod
+    def _iter_direct_image_nodes(node_tree):
+        """Yield direct image references without traversing nested node groups.
+
+        Nested groups, Geometry Nodes and linked-asset traversal are deliberately
+        excluded from this bounded MVP inventory. Those require the deferred
+        complex dependency graph work described by RDC-EXT-012.
+        """
+        if node_tree is None:
+            return
+        for node in getattr(node_tree, "nodes", ()):
+            image = getattr(node, "image", None)
+            if image is not None:
+                yield node, image
+
+    @staticmethod
+    def _is_supported_external_file_image(image) -> bool:
+        """P1-2 scope: ordinary external FILE images only.
+
+        Packed resources are reported by the packed-resource check. Sequence,
+        movie and tiled images are handled by the later EXT-010/EXT-011 scope.
+        """
+        if getattr(image, "source", "") != "FILE":
+            return False
+        if not getattr(image, "filepath", ""):
+            return False
+        if getattr(image, "packed_file", None) is not None:
+            return False
+        return True
+
+    def used_images(self) -> Tuple[ResourceId, ...]:
+        """Return unique file-backed images referenced by supported contexts.
+
+        The inventory is limited to the active scene's direct dependencies:
+        object material node trees, its world node tree, and its compositor
+        tree when compositing is enabled. It does not scan ``bpy.data.images``
+        wholesale, so orphaned images and images used only by other scenes do
+        not create false missing-file findings.
+        """
+        if self._scene is None:
+            return ()
+
+        # Keep one Image datablock per identity and aggregate every supported
+        # reference so a shared image produces one dependency record.
+        collected = {}
+
+        def add_tree_images(
+            node_tree,
+            *,
+            module: str,
+            owner_type: str,
+            owner_name: str,
+            object_name: Optional[str] = None,
+        ) -> None:
+            for node, image in self._iter_direct_image_nodes(node_tree):
+                if not self._is_supported_external_file_image(image):
+                    continue
+                identity = self._image_identity(image)
+                entry = collected.get(identity)
+                if entry is None:
+                    entry = {"image": image, "references": []}
+                    collected[identity] = entry
+                reference = ResourceReference(
+                    module=module,
+                    owner_type=owner_type,
+                    owner_name=owner_name,
+                    node_name=getattr(node, "name", None),
+                    object_name=object_name,
+                )
+                if reference not in entry["references"]:
+                    entry["references"].append(reference)
+
+        # Scene objects -> assigned material slots -> direct material nodes.
+        for obj in getattr(self._scene, "objects", ()):
+            # Objects explicitly disabled for rendering are not dependencies
+            # of the active scene's current render configuration.
+            if bool(getattr(obj, "hide_render", False)):
+                continue
+            object_name = getattr(obj, "name", "<unnamed object>")
+            for slot in getattr(obj, "material_slots", ()):
+                material = getattr(slot, "material", None)
+                if material is None or not getattr(material, "use_nodes", False):
+                    continue
+                node_tree = getattr(material, "node_tree", None)
+                if node_tree is None:
+                    continue
+                add_tree_images(
+                    node_tree,
+                    module="scene",
+                    owner_type="material",
+                    owner_name=getattr(material, "name", "<unnamed material>"),
+                    object_name=object_name,
+                )
+
+        # Active scene World nodes are a supported direct dependency context.
+        world = getattr(self._scene, "world", None)
+        if world is not None and getattr(world, "use_nodes", False):
+            add_tree_images(
+                getattr(world, "node_tree", None),
+                module="scene",
+                owner_type="world",
+                owner_name=getattr(world, "name", "<unnamed world>"),
+            )
+
+        # Compositor image nodes are owned by External Dependencies, with
+        # explicit COMPOSITOR provenance. Ignore a disabled compositor tree.
+        if self.compositor_enabled():
+            from .compatibility import get_compositor_tree
+            tree = get_compositor_tree(self._scene)
+            add_tree_images(
+                tree,
+                module="compositor",
+                owner_type="compositor_node_tree",
+                owner_name=getattr(tree, "name", "<compositor tree>"),
+            )
+
+        resources = []
+        for entry in collected.values():
+            image = entry["image"]
+            resources.append(
                 ResourceId(
                     kind=ResourceKind.IMAGE,
-                    name=img.name,
-                    file_path=img.filepath
+                    name=getattr(image, "name", "<unnamed image>"),
+                    file_path=getattr(image, "filepath", ""),
+                    references=tuple(entry["references"]),
                 )
             )
-        return tuple(images)
+        return tuple(resources)
 
     def libraries(self) -> Tuple[ResourceId, ...]: return ()
     def movie_clips(self) -> Tuple[ResourceId, ...]: return ()
