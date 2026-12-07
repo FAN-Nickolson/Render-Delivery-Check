@@ -76,9 +76,29 @@ MESSAGES_EN: dict[str, str] = {
     "ext.image.missing.message": (
         "The image '{name}' is missing at: {path}"
     ),
-    "ext.packed.title": "Packed resources",
+    "ext.packed.title": "Packed images",
     "ext.packed.message": (
         "{count} image(s) are packed into the .blend file."
+    ),
+    "ext.image.unverifiable.title": "Image resource path unverifiable",
+    "ext.image.unverifiable.message": (
+        "The file path for image resource '{name}' could not be checked: {reason}"
+    ),
+    "ext.movie_clip.missing.title": "Missing movie resource",
+    "ext.movie_clip.missing.message": (
+        "The movie resource '{name}' is missing at: {path}"
+    ),
+    "ext.movie_clip.unverifiable.title": "Movie resource availability unverifiable",
+    "ext.movie_clip.unverifiable.message": (
+        "The movie resource '{name}' could not be checked: {reason}"
+    ),
+    "ext.image_sequence.missing.title": "Missing image sequence frame",
+    "ext.image_sequence.missing.message": (
+        "The current frame for image sequence '{name}' is missing at: {path}"
+    ),
+    "ext.image_sequence.unverifiable.title": "Image sequence availability unverifiable",
+    "ext.image_sequence.unverifiable.message": (
+        "The current frame for image sequence '{name}' could not be checked: {reason}"
     ),
 
     # -- generic recommendations -------------------------------------------
@@ -113,6 +133,10 @@ MESSAGES_EN: dict[str, str] = {
     "recommendation.restore_resource": (
         "Restore the referenced resource, or remove the reference "
         "if it is no longer required."
+    ),
+    "recommendation.verify_resource_path": (
+        "Verify the resource path and the saved project base; RDC did not "
+        "guess a path relative to the process working directory."
     ),
 
     # -- internal ----------------------------------------------------------

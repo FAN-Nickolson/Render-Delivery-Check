@@ -11,7 +11,7 @@ Render Delivery Check is a read-only Blender Extension designed to audit `.blend
   - *Local Workstation:* Ideal for local renders.
   - *Network Render Farm:* Flags absolute paths and missing network resources.
   - *Portable Project:* Ensures everything is packed or relative.
-- **14 Built-in Checks:** Covers Project integrity, Render Output, Scene & Camera, Compositor, and External Dependencies.
+- **16 Registered Checks:** Covers Project integrity, Render Output, Scene & Camera, Compositor, External Dependencies, and Environment. The registry is still a subset of the 50-check Revision 3 catalog.
 - **Clear UI:** Displays errors, warnings, and info directly in the 3D Viewport sidebar with quick filters.
 
 ## Installation
@@ -25,9 +25,9 @@ Render Delivery Check is a read-only Blender Extension designed to audit `.blend
 
 ### From Source (For Developers)
 1. Clone this repository.
-2. Ensure you have `pytest` installed (`pip install pytest`).
-3. Run the regression suite: `python -m unittest discover -s tests -v`.
-4. Zip the contents of the folder (not the folder itself) and install via "Install from Disk".
+2. Use the Python interpreter bundled with the target Blender version for Blender-specific smoke tests.
+3. Run the standard-library regression suite: `python -m unittest discover -s tests -v`.
+4. Zip the contents of the folder (not the folder itself) and install via "Install from Disk". No third-party Python packages are required by the extension or its unit tests.
 
 ## Usage
 
@@ -41,20 +41,24 @@ Render Delivery Check is a read-only Blender Extension designed to audit `.blend
 
 ## Diagnostic Modules
 
-RDC currently implements the following MVP checks:
+RDC currently registers a subset of the Revision 3 checks across these modules:
 
 - **Project (`PROJ`):** Saved state, filepath type, local file existence.
 - **Render Output (`OUT`):** Output path validity, directory existence.
 - **Scene & Camera (`SCENE`):** Active camera presence, render visibility.
 - **Compositor (`COMP`):** Node tree state, Composite Output node presence.
-- **External Dependencies (`EXT`):** Missing image files, packed image stats.
+- **External Dependencies (`EXT`):** Missing still-image and UDIM tile files, packed-image state, MovieClip/movie-file availability, and the current frame path for supported image sequences.
 - **Environment (`ENV`):** Blender version context.
 
 ## Compatibility
 
+Target versions for validation:
+
 - Blender 4.5 LTS
-- Blender 5.2 LTS
-- Blender 5.3+
+- Blender 5.2 LTS (the 1.0.5 P1-3 development build is being tested first on 5.2.3 LTS)
+- Blender 5.3
+
+Compatibility is not considered confirmed for a target version until the extension has passed installation and runtime tests in that Blender release.
 
 ## License
 
@@ -76,14 +80,29 @@ redacted.
 
 ## Scene-scoped image dependency inventory (1.0.4)
 
-`RDC-EXT-001` no longer scans every entry in `bpy.data.images`. It inventories
-file-backed images referenced directly by materials assigned to objects in the
-active scene, the active scene World node tree, and the compositor tree when
-compositing is enabled. Objects explicitly disabled for rendering are excluded.
+In 1.0.4, `RDC-EXT-001` inventories ordinary external `FILE` images referenced
+directly by materials assigned to objects in the active scene, the active scene
+World node tree, and the compositor tree when compositing is enabled. Objects
+explicitly disabled for rendering are excluded. Orphan images and images used
+only by other scenes are not inferred as active-scene dependencies.
 
-Packed images remain part of the packed-resource check. Sequence, movie and
-tiled images are outside this check's current bounded scope. Nested node groups,
-Geometry Nodes, linked asset graphs and node-connectivity analysis are deferred
-to the complex dependency graph scope. When the same normalized missing path is
-referenced from more than one supported context, RDC emits one finding and
-preserves the references in `source_context` and `evidence`.
+At the 1.0.4 release boundary, packed, sequence, movie, and tiled image sources
+were deliberately outside this check. P1-3 in 1.0.5 adds bounded support for
+MovieClip/movie resources, current image-sequence frames, and external UDIM
+tiles; see the following section.
+
+Packed-image reporting is registered as `RDC-EXT-003`, matching Revision 3;
+`RDC-EXT-002` remains the linked-library check and is not yet implemented.
+Nested node groups, Geometry Nodes, linked asset graphs and node-connectivity
+analysis are deferred to the complex dependency graph scope. When the same
+normalized missing path is referenced from more than one supported context,
+RDC emits one finding and preserves the references in `source_context` and
+`evidence`.
+
+
+## Movie, image-sequence and UDIM resource checks (1.0.5)
+
+- `RDC-EXT-005` checks active-scene MovieClip references from `Scene.active_clip`, direct compositor clip properties, supported object constraints, and direct Image datablocks with `source=MOVIE`. MovieClip resources with `source=SEQUENCE` are reported as `UNVERIFIABLE` rather than testing a sequence template as one file.
+- `RDC-EXT-010` checks the concrete current frame path resolved by `Image.filepath_from_user(image_user=...)` for supported `Image.source=SEQUENCE` references. It does not claim full sequence frame coverage.
+- `RDC-EXT-001` checks external UDIM tile paths using Blender's `<UDIM>` and `<UVTILE>` substitution tokens. Generated and individually packed tiles are excluded; packed-tile metadata is evaluated per tile so external sibling tiles remain checked.
+- Video Sequencer strip checks remain deferred to proposed `RDC-EXT-014` (1.x); complete sequence frame coverage remains `RDC-EXT-011` and is not included in this increment.

@@ -27,6 +27,8 @@ from ..checks.compositor import (
 from ..checks.external_dependencies import (
     check_missing_images,
     check_packed_images,
+    check_movie_clip_availability,
+    check_image_sequence_availability,
 )
 from ..checks.environment import check_blender_version
 
@@ -35,7 +37,7 @@ from ..core.ids import (
     RDC_OUT_001, RDC_OUT_002, RDC_OUT_003,
     RDC_SCENE_001, RDC_SCENE_002, RDC_SCENE_003,
     RDC_COMP_001, RDC_COMP_003,
-    RDC_EXT_001, RDC_EXT_002,
+    RDC_EXT_001, RDC_EXT_003, RDC_EXT_005, RDC_EXT_010,
     RDC_ENV_001,
 )
 
@@ -54,6 +56,8 @@ def get_registry() -> Mapping[str, Callable]:
         RDC_COMP_001: check_compositor_enabled,
         RDC_COMP_003: check_composite_output,
         RDC_EXT_001: check_missing_images,
-        RDC_EXT_002: check_packed_images,
+        RDC_EXT_003: check_packed_images,
+        RDC_EXT_005: check_movie_clip_availability,
+        RDC_EXT_010: check_image_sequence_availability,
         RDC_ENV_001: check_blender_version,
     }

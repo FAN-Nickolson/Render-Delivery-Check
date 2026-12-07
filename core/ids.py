@@ -53,7 +53,10 @@ RDC_COMP_003 = "RDC-COMP-003"  # Composite output node (Error)
 
 # --- MVP Checks: EXTERNAL DEPENDENCIES ---
 RDC_EXT_001 = "RDC-EXT-001"  # Missing image files
-RDC_EXT_002 = "RDC-EXT-002"  # Packed images state
+RDC_EXT_002 = "RDC-EXT-002"  # Linked library availability
+RDC_EXT_003 = "RDC-EXT-003"  # Packed resource state
+RDC_EXT_005 = "RDC-EXT-005"  # Movie clip availability
+RDC_EXT_010 = "RDC-EXT-010"  # Image sequence availability
 
 # --- MVP Checks: ENVIRONMENT ---
 RDC_ENV_001 = "RDC-ENV-001"  # Blender version

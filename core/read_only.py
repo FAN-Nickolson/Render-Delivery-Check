@@ -12,6 +12,7 @@ from typing import Any, Callable, Mapping, Optional, Protocol, Tuple
 class ResourceKind(str, Enum):
     IMAGE = "image"
     IMAGE_SEQUENCE = "image_sequence"
+    IMAGE_TILE = "image_tile"
     MOVIE = "movie"
     SOUND = "sound"
     FONT = "font"
@@ -37,13 +38,14 @@ class ResourceReference:
     owner_name: str
     node_name: Optional[str] = None
     object_name: Optional[str] = None
+    resource_detail: Optional[str] = None
 
     def __post_init__(self) -> None:
         for field_name in ("module", "owner_type", "owner_name"):
             value = getattr(self, field_name)
             if not isinstance(value, str) or not value:
                 raise TypeError(f"ResourceReference.{field_name} must be a non-empty string")
-        for field_name in ("node_name", "object_name"):
+        for field_name in ("node_name", "object_name", "resource_detail"):
             value = getattr(self, field_name)
             if value is not None and not isinstance(value, str):
                 raise TypeError(f"ResourceReference.{field_name} must be str or None")
@@ -93,6 +95,8 @@ class BlenderInspector(Protocol):
     def composite_node_muted(self) -> bool: ...
 
     def used_images(self) -> Tuple[ResourceId, ...]: ...
+    def tiled_images(self) -> Tuple[ResourceId, ...]: ...
+    def image_sequences(self) -> Tuple[ResourceId, ...]: ...
     def libraries(self) -> Tuple[ResourceId, ...]: ...
     def movie_clips(self) -> Tuple[ResourceId, ...]: ...
     def sounds(self) -> Tuple[ResourceId, ...]: ...
