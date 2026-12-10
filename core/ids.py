@@ -36,12 +36,16 @@ TOMBSTONED_CHECK_IDS: frozenset[str] = frozenset({
 # --- MVP Checks: PROJECT ---
 RDC_PROJ_001 = "RDC-PROJ-001"  # Project saved state
 RDC_PROJ_002 = "RDC-PROJ-002"  # Project filepath
+RDC_PROJ_004 = "RDC-PROJ-004"  # Relative path resolution context
+
+# --- Additional 1.0 PROJECT check ---
 RDC_PROJ_003 = "RDC-PROJ-003"  # Saved project path availability
 
 # --- MVP Checks: RENDER OUTPUT ---
-RDC_OUT_001 = "RDC-OUT-001"  # Output path defined
+RDC_OUT_001 = "RDC-OUT-001"  # Output path configured
 RDC_OUT_002 = "RDC-OUT-002"  # Output path type (absolute/relative)
 RDC_OUT_003 = "RDC-OUT-003"  # Output directory availability
+RDC_OUT_004 = "RDC-OUT-004"  # Output format configuration
 
 # --- MVP Checks: SCENE & CAMERA ---
 RDC_SCENE_001 = "RDC-SCENE-001"  # Active scene available
@@ -49,18 +53,34 @@ RDC_SCENE_002 = "RDC-SCENE-002"  # Active scene render camera
 RDC_SCENE_003 = "RDC-SCENE-003"  # Camera object validity
 
 # --- MVP Checks: COMPOSITOR ---
-RDC_COMP_001 = "RDC-COMP-001"  # Compositor enabled state (Info)
-RDC_COMP_003 = "RDC-COMP-003"  # Composite output node (Error)
+RDC_COMP_001 = "RDC-COMP-001"  # Compositor enabled state
+RDC_COMP_002 = "RDC-COMP-002"  # Compositor node-tree availability
+RDC_COMP_003 = "RDC-COMP-003"  # Composite output node
 
 # --- MVP Checks: EXTERNAL DEPENDENCIES ---
 RDC_EXT_001 = "RDC-EXT-001"  # Missing image files
 RDC_EXT_002 = "RDC-EXT-002"  # Linked library availability
 RDC_EXT_003 = "RDC-EXT-003"  # Packed resource state
+RDC_EXT_004 = "RDC-EXT-004"  # Dependency usage classification
+
+# --- Additional 1.0 EXTERNAL DEPENDENCIES checks ---
 RDC_EXT_005 = "RDC-EXT-005"  # Movie clip availability
 RDC_EXT_010 = "RDC-EXT-010"  # Image sequence availability
 
 # --- MVP Checks: ENVIRONMENT ---
-RDC_ENV_001 = "RDC-ENV-001"  # Blender version
+RDC_ENV_001 = "RDC-ENV-001"  # Blender version/build
+RDC_ENV_002 = "RDC-ENV-002"  # Local render-engine availability
+
+# The MVP catalog is the mandatory first usable diagnostic core. Keep this
+# explicit so registry tests can detect omissions before release.
+MVP_CHECK_IDS = frozenset({
+    RDC_PROJ_001, RDC_PROJ_002, RDC_PROJ_004,
+    RDC_OUT_001, RDC_OUT_002, RDC_OUT_003, RDC_OUT_004,
+    RDC_SCENE_001, RDC_SCENE_002, RDC_SCENE_003,
+    RDC_COMP_001, RDC_COMP_002, RDC_COMP_003,
+    RDC_EXT_001, RDC_EXT_002, RDC_EXT_003, RDC_EXT_004,
+    RDC_ENV_001, RDC_ENV_002,
+})
 
 
 _CHECK_ID_PATTERN = re.compile(

@@ -10,21 +10,15 @@ from ..core.registry import get_registry
 from ..core.runner import AuditRunner
 from ..core.result import AuditScope, ScopeKind
 from ..core.policy import ProfilePolicyEngine, get_policy_context
-from ..core.read_only import AuditContext, ResourceId, UsageClass
+from ..core.read_only import AuditContext
 from ..core.i18n import t
 from ..core.ids import ModuleName, module_for_check_id
 
 from ..inspection.blender_data import BlenderInspector
 from ..inspection.filesystem import FilesystemInspector
 from ..inspection.paths import PathResolver
+from ..inspection.resource_index import BlenderResourceIndex
 from .runtime_state import get_runtime_state
-
-
-class MockResourceIndex:
-    """Simple mock until full resource indexing is implemented."""
-
-    def classify(self, resource: ResourceId) -> UsageClass:
-        return UsageClass.UNKNOWN
 
 
 class RDC_OT_run_audit(Operator):
@@ -48,12 +42,12 @@ class RDC_OT_run_audit(Operator):
         filesystem_inst = FilesystemInspector()
         project_root = bpy.path.abspath("//") if bpy.data.filepath else ""
         paths_inst = PathResolver(project_root=project_root)
-        resources_inst = MockResourceIndex()
+        resources_inst = BlenderResourceIndex()
 
         audit_ctx = AuditContext(
             audit_id=f"audit-{datetime.now().timestamp()}",
             started_at=datetime.now(timezone.utc),
-            product_version="1.0.8",
+            product_version="1.0.9",
             blender_version=blender_inst.blender_version(),
             blender=blender_inst,
             filesystem=filesystem_inst,

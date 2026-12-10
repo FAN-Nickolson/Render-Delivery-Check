@@ -202,3 +202,114 @@ def check_saved_project_path(ctx: CheckContext) -> CheckOutcome:
         ])
 
     return CheckOutcome.passed()
+
+
+@read_only_check
+@mark_check(ids.RDC_PROJ_004)
+def check_project_relative_path_context(ctx: CheckContext) -> CheckOutcome:
+    """PROJ-004: Check whether the saved project root can resolve // paths."""
+    root_getter = getattr(ctx.paths, "project_root", None)
+    root = root_getter() if callable(root_getter) else None
+    if not root:
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_PROJ_004,
+            title_key="proj.root.unverifiable.title",
+            message_key="proj.root.unverifiable.message",
+            message_args={"reason": "The saved project root is unavailable."},
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=make_source_context(
+                module="project",
+                owner_type="project_root_context",
+                owner_name=None,
+                property_path="bpy.path.abspath('//')",
+            ),
+            evidence=make_evidence(
+                "project_root_unavailable",
+                root_available=False,
+                path_resolution_state="unresolved_base",
+            ),
+            recommendation_key="recommendation.save_project",
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    observation = inspect_path(ctx.filesystem, root)
+    if observation.state is FilesystemState.MISSING:
+        return CheckOutcome.with_findings([
+            DiagnosticFinding(
+                check_id=ids.RDC_PROJ_004,
+                title_key="proj.root.missing.title",
+                message_key="proj.root.missing.message",
+                message_args={"path": root},
+                default_severity=Severity.ERROR,
+                confidence=Confidence.HIGH,
+                file_path=root,
+                source_context=make_source_context(
+                    module="project",
+                    owner_type="project_root_context",
+                    owner_name=None,
+                    property_path="bpy.path.abspath('//')",
+                ),
+                evidence=make_evidence(
+                    "project_root_missing",
+                    root_available=True,
+                    filesystem_state=observation.state.value,
+                    filesystem_reason=observation.reason,
+                    filesystem_error_code=observation.error_code,
+                ),
+                recommendation_key="recommendation.verify_resource_path",
+            )
+        ])
+
+    if observation.state in {FilesystemState.ACCESS_DENIED, FilesystemState.UNVERIFIABLE}:
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_PROJ_004,
+            title_key="proj.root.unverifiable.title",
+            message_key="proj.root.unverifiable.message",
+            message_args={"reason": observation.reason or observation.state.value},
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            file_path=root,
+            source_context=make_source_context(
+                module="project",
+                owner_type="project_root_context",
+                owner_name=None,
+                property_path="bpy.path.abspath('//')",
+            ),
+            evidence=make_evidence(
+                "project_root_availability_unverifiable",
+                root_available=True,
+                filesystem_state=observation.state.value,
+                filesystem_reason=observation.reason,
+                filesystem_error_code=observation.error_code,
+            ),
+            recommendation_key="recommendation.verify_resource_path",
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    if observation.object_type != "directory":
+        return CheckOutcome.with_findings([
+            DiagnosticFinding(
+                check_id=ids.RDC_PROJ_004,
+                title_key="proj.root.wrong_type.title",
+                message_key="proj.root.wrong_type.message",
+                message_args={"object_type": observation.object_type},
+                default_severity=Severity.ERROR,
+                confidence=Confidence.HIGH,
+                file_path=root,
+                source_context=make_source_context(
+                    module="project",
+                    owner_type="project_root_context",
+                    owner_name=None,
+                    property_path="bpy.path.abspath('//')",
+                ),
+                evidence=make_evidence(
+                    "project_root_wrong_object_type",
+                    root_available=True,
+                    observed_object_type=observation.object_type,
+                ),
+                recommendation_key="recommendation.verify_resource_path",
+            )
+        ])
+
+    return CheckOutcome.passed()

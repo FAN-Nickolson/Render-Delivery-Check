@@ -45,6 +45,51 @@ class BlenderInspector:
     def render_engine(self) -> str:
         return self._scene.render.engine
 
+    def available_render_engines(self) -> Optional[Tuple[str, ...]]:
+        """Return the locally registered engine IDs, or None if unobservable.
+
+        Do not fall back to RenderSettings.engine RNA enum items: on Blender
+        5.2 that enum can expose only the built-in EEVEE identifier even when
+        Cycles or third-party render engines are registered. The enum therefore
+        describes a property default/selection surface, not the live registry.
+        """
+        app = getattr(bpy, "app", None)
+        if app is None:
+            return None
+        try:
+            engines = getattr(app, "render_engines", None)
+            if engines is None or isinstance(engines, (str, bytes)):
+                return None
+            values = tuple(engines)
+            if not values or any(
+                not isinstance(item, str) or not item.strip()
+                for item in values
+            ):
+                return None
+        except (AttributeError, TypeError, RuntimeError, ReferenceError, ValueError):
+            return None
+        normalized = tuple(sorted(set(values)))
+        return normalized or None
+
+    def output_format_settings(self):
+        """Read core render output format settings exposed by ImageFormatSettings."""
+        render = getattr(self._scene, "render", None)
+        settings = getattr(render, "image_settings", None)
+        if settings is None:
+            return None
+        values = {}
+        for name in (
+            "file_format", "color_mode", "color_depth", "compression",
+            "quality", "exr_codec", "color_management",
+        ):
+            try:
+                value = getattr(settings, name)
+            except (AttributeError, ReferenceError, RuntimeError, TypeError):
+                continue
+            if isinstance(value, (str, int, float, bool)) or value is None:
+                values[name] = value
+        return values or None
+
     def output_path(self) -> str:
         return self._scene.render.filepath
 
@@ -61,10 +106,36 @@ class BlenderInspector:
             return None
         return self._scene.camera.name
 
-    def camera_is_hidden(self, name: str) -> bool:
-        if not self._scene or not self._scene.camera:
-            return False
-        return getattr(self._scene.camera, "hide_render", False)
+    def camera_object_type(self) -> Optional[str]:
+        """Return the assigned camera object's Blender object type, if readable."""
+        camera = getattr(self._scene, "camera", None) if self._scene else None
+        if camera is None:
+            return None
+        try:
+            value = getattr(camera, "type", None)
+        except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            return None
+        return value if isinstance(value, str) and value else None
+
+    def camera_data_available(self) -> Optional[bool]:
+        """Return whether the assigned camera has Camera data, if readable."""
+        camera = getattr(self._scene, "camera", None) if self._scene else None
+        if camera is None:
+            return None
+        try:
+            return getattr(camera, "data", None) is not None
+        except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            return None
+
+    def camera_is_hidden(self, name: str) -> Optional[bool]:
+        camera = getattr(self._scene, "camera", None) if self._scene else None
+        if camera is None or getattr(camera, "name", None) != name:
+            return None
+        try:
+            value = getattr(camera, "hide_render")
+        except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            return None
+        return value if isinstance(value, bool) else None
 
     def view_layers(self) -> Tuple[str, ...]:
         return tuple(vl.name for vl in self._scene.view_layers)
@@ -78,6 +149,17 @@ class BlenderInspector:
         from .compatibility import get_compositor_tree
         tree = get_compositor_tree(self._scene)
         return getattr(tree, "name", None) if tree is not None else None
+
+    def compositor_tree_available(self) -> bool:
+        from .compatibility import get_compositor_tree
+        return get_compositor_tree(self._scene) is not None
+
+    def compositor_tree_property_path(self) -> str:
+        return (
+            "Scene.compositing_node_group"
+            if hasattr(self._scene, "compositing_node_group")
+            else "Scene.node_tree"
+        )
 
     def composite_node_present(self) -> bool:
         from .compatibility import (
@@ -532,7 +614,275 @@ class BlenderInspector:
             for entry in collected.values()
         )
 
-    def libraries(self) -> Tuple[ResourceId, ...]: return ()
+    @staticmethod
+    def _resource_identity(value) -> int:
+        return BlenderInspector._image_identity(value)
+
+    @staticmethod
+    def _scene_candidate_linked_ids(scene):
+        """Yield directly inspectable linked IDs from a bounded scene scope."""
+        if scene is None:
+            return
+        for obj in getattr(scene, "objects", ()):
+            hidden = bool(getattr(obj, "hide_render", False))
+            yield obj, "scene", "linked_object", getattr(obj, "name", "Linked object"), getattr(obj, "name", None), not hidden
+            data = getattr(obj, "data", None)
+            if data is not None:
+                yield data, "scene", "linked_object_data", getattr(data, "name", "Linked object data"), getattr(obj, "name", None), not hidden
+            for slot in getattr(obj, "material_slots", ()):
+                material = getattr(slot, "material", None)
+                if material is not None:
+                    yield material, "scene", "linked_material", getattr(material, "name", "Linked material"), getattr(obj, "name", None), not hidden
+
+        world = getattr(scene, "world", None)
+        if world is not None:
+            yield world, "scene", "linked_world", getattr(world, "name", "Linked world"), None, True
+
+        from .compatibility import get_compositor_tree, compositor_is_enabled
+        tree = get_compositor_tree(scene)
+        if tree is not None:
+            active = bool(compositor_is_enabled(scene))
+            yield tree, "compositor", "linked_compositor_tree", getattr(tree, "name", "Compositor tree"), None, active
+
+    @staticmethod
+    def _usage_detail(scene_name: str, active: bool) -> str:
+        return f"usage={'active' if active else 'inactive'};scene={scene_name}"
+
+    def _image_usage_references(self, image):
+        """Find bounded direct image references across scenes without evaluating graphs.
+
+        A failure while inspecting any scene makes the scan incomplete. Direct
+        references already observed are retained, but resources without a
+        conclusive active reference will classify as UNKNOWN rather than UNUSED.
+        """
+        try:
+            data = getattr(bpy, "data", None)
+            scenes = getattr(data, "scenes", None) if data is not None else None
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, OSError):
+            return (), False
+        if scenes is None:
+            return (), False
+
+        active_scene_name = getattr(self._scene, "name", None)
+        references = []
+        scan_complete = True
+        try:
+            scene_values = tuple(scenes)
+        except (TypeError, ReferenceError, RuntimeError, ValueError):
+            return (), False
+
+        image_identity = self._image_identity(image)
+        for scene in scene_values:
+            try:
+                scene_name = getattr(scene, "name", "<unnamed scene>")
+                is_active_scene = scene is self._scene or (
+                    active_scene_name is not None and scene_name == active_scene_name
+                )
+                # Object materials. Hidden objects remain represented as INACTIVE.
+                for obj in getattr(scene, "objects", ()):
+                    object_active = is_active_scene and not bool(getattr(obj, "hide_render", False))
+                    object_name = getattr(obj, "name", "Object")
+                    for slot in getattr(obj, "material_slots", ()):
+                        material = getattr(slot, "material", None)
+                        if material is None or not getattr(material, "use_nodes", False):
+                            continue
+                        tree = getattr(material, "node_tree", None)
+                        for node, node_image in self._iter_direct_image_nodes(tree) or ():
+                            if self._image_identity(node_image) != image_identity:
+                                continue
+                            active = object_active and not bool(getattr(node, "mute", False))
+                            references.append(ResourceReference(
+                                module="scene",
+                                owner_type="material",
+                                owner_name=getattr(material, "name", "Material"),
+                                node_name=getattr(node, "name", None),
+                                object_name=object_name,
+                                resource_detail=self._usage_detail(scene_name, active),
+                            ))
+
+                world = getattr(scene, "world", None)
+                if world is not None and getattr(world, "use_nodes", False):
+                    tree = getattr(world, "node_tree", None)
+                    for node, node_image in self._iter_direct_image_nodes(tree) or ():
+                        if self._image_identity(node_image) != image_identity:
+                            continue
+                        active = is_active_scene and not bool(getattr(node, "mute", False))
+                        references.append(ResourceReference(
+                            module="scene",
+                            owner_type="world",
+                            owner_name=getattr(world, "name", "World"),
+                            node_name=getattr(node, "name", None),
+                            resource_detail=self._usage_detail(scene_name, active),
+                        ))
+
+                from .compatibility import get_compositor_tree, compositor_is_enabled
+                compositor_tree = get_compositor_tree(scene)
+                if compositor_tree is not None:
+                    compositor_active = is_active_scene and bool(compositor_is_enabled(scene))
+                    for node, node_image in self._iter_direct_image_nodes(compositor_tree) or ():
+                        if self._image_identity(node_image) != image_identity:
+                            continue
+                        active = compositor_active and not bool(getattr(node, "mute", False))
+                        references.append(ResourceReference(
+                            module="compositor",
+                            owner_type="compositor_node_tree",
+                            owner_name=getattr(compositor_tree, "name", "Compositor"),
+                            node_name=getattr(node, "name", None),
+                            resource_detail=self._usage_detail(scene_name, active),
+                        ))
+            except (AttributeError, TypeError, ReferenceError, RuntimeError, ValueError, OSError):
+                scan_complete = False
+                continue
+
+        # No references in this bounded direct-reference scope is UNUSED only
+        # when every scene was inspected successfully. Otherwise the result is
+        # UNKNOWN through usage_scan_complete=False.
+        return tuple(references), scan_complete
+
+    def _library_usage_references(self, library):
+        try:
+            data = getattr(bpy, "data", None)
+            scenes = getattr(data, "scenes", None) if data is not None else None
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, OSError):
+            return (), False
+        if scenes is None:
+            return (), False
+        active_scene_name = getattr(self._scene, "name", None)
+        references = []
+        observed_ids = set()
+        scan_complete = True
+        try:
+            scene_values = tuple(scenes)
+            library_users = tuple(getattr(library, "users_id"))
+        except (AttributeError, TypeError, ReferenceError, RuntimeError, ValueError, OSError):
+            return (), False
+
+        for scene in scene_values:
+            try:
+                scene_name = getattr(scene, "name", "<unnamed scene>")
+                is_active_scene = scene is self._scene or (
+                    active_scene_name is not None and scene_name == active_scene_name
+                )
+                for datablock, module, owner_type, owner_name, object_name, context_active in self._scene_candidate_linked_ids(scene):
+                    if getattr(datablock, "library", None) is not library:
+                        continue
+                    observed_ids.add(self._resource_identity(datablock))
+                    references.append(ResourceReference(
+                        module=module,
+                        owner_type=owner_type,
+                        owner_name=owner_name,
+                        object_name=object_name,
+                        resource_detail=self._usage_detail(
+                            scene_name,
+                            bool(is_active_scene and context_active),
+                        ),
+                    ))
+            except (AttributeError, TypeError, ReferenceError, RuntimeError, ValueError, OSError):
+                scan_complete = False
+
+        try:
+            users_ids = {self._resource_identity(item) for item in library_users}
+        except (AttributeError, TypeError, ReferenceError, RuntimeError, ValueError, OSError):
+            return tuple(references), False
+
+        # Any linked ID outside the supported direct scene inventory could be
+        # used through a nested graph or another uninspected relationship.
+        if users_ids - observed_ids:
+            scan_complete = False
+        return tuple(references), scan_complete
+
+    def libraries(self) -> Optional[Tuple[ResourceId, ...]]:
+        """Return linked libraries, or None when the inventory cannot be read."""
+        try:
+            data = getattr(bpy, "data", None)
+            library_collection = getattr(data, "libraries", None) if data is not None else None
+            if library_collection is None:
+                return None
+            libraries = tuple(library_collection)
+        except (AttributeError, TypeError, ReferenceError, RuntimeError, ValueError, OSError):
+            return None
+        resources = []
+        try:
+            for library in libraries:
+                # A packed linked library does not require its external file at
+                # the delivery target. Packed state is handled by EXT-003.
+                if getattr(library, "packed_file", None) is not None:
+                    continue
+                refs, complete = self._library_usage_references(library)
+                active_refs = tuple(
+                    ref for ref in refs
+                    if "usage=active;" in (ref.resource_detail or "")
+                )
+                # A fully scanned library with no active references is outside the
+                # active-scene availability scope. An incomplete scan is retained
+                # as UNKNOWN so EXT-002 cannot silently pass or label it missing.
+                if not active_refs and complete:
+                    continue
+                resources.append(ResourceId(
+                    kind=ResourceKind.LIBRARY,
+                    name=getattr(library, "name", "<linked library>"),
+                    file_path=getattr(library, "filepath", "") or None,
+                    references=active_refs if active_refs else refs,
+                    usage_scan_complete=complete,
+                ))
+        except (AttributeError, TypeError, ReferenceError, RuntimeError, ValueError, OSError):
+            # A partial list could falsely imply that all relevant libraries
+            # were inspected. Return None so EXT-002 reports UNVERIFIABLE.
+            return None
+        return tuple(resources)
+
+    def dependency_inventory(self) -> Optional[Tuple[ResourceId, ...]]:
+        """Return bounded image/library inventory, or None if it cannot be read."""
+        try:
+            data = getattr(bpy, "data", None)
+            image_collection = getattr(data, "images", None) if data is not None else None
+            library_collection = getattr(data, "libraries", None) if data is not None else None
+            if image_collection is None or library_collection is None:
+                return None
+        except (AttributeError, TypeError, ReferenceError, RuntimeError, ValueError, OSError):
+            return None
+
+        kind_by_source = {
+            "FILE": ResourceKind.IMAGE,
+            "TILED": ResourceKind.IMAGE_TILE,
+            "SEQUENCE": ResourceKind.IMAGE_SEQUENCE,
+            "MOVIE": ResourceKind.MOVIE,
+        }
+        resources = []
+        try:
+            images = tuple(image_collection)
+            libraries = tuple(library_collection)
+            for image in images:
+                kind = kind_by_source.get(getattr(image, "source", ""))
+                if kind is None:
+                    continue
+                references, complete = self._image_usage_references(image)
+                image_library = getattr(image, "library", None)
+                resources.append(ResourceId(
+                    kind=kind,
+                    name=getattr(image, "name", "<unnamed image>"),
+                    library=(getattr(image_library, "filepath", None) if image_library else None),
+                    file_path=getattr(image, "filepath", "") or None,
+                    references=references,
+                    usage_scan_complete=complete,
+                ))
+
+            for library in libraries:
+                if getattr(library, "packed_file", None) is not None:
+                    continue
+                references, complete = self._library_usage_references(library)
+                resources.append(ResourceId(
+                    kind=ResourceKind.LIBRARY,
+                    name=getattr(library, "name", "<linked library>"),
+                    file_path=getattr(library, "filepath", "") or None,
+                    references=references,
+                    usage_scan_complete=complete,
+                ))
+        except (AttributeError, TypeError, ReferenceError, RuntimeError, ValueError, OSError):
+            # Fail closed: never return a partial inventory as though it were complete.
+            return None
+        return tuple(resources)
+
     def sounds(self) -> Tuple[ResourceId, ...]: return ()
     def fonts(self) -> Tuple[ResourceId, ...]: return ()
     def volumes(self) -> Tuple[ResourceId, ...]: return ()

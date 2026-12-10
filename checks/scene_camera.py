@@ -76,41 +76,157 @@ def check_scene_camera(ctx: CheckContext) -> CheckOutcome:
 @read_only_check
 @mark_check(ids.RDC_SCENE_003)
 def check_camera_validity(ctx: CheckContext) -> CheckOutcome:
-    """SCENE-003: Inspect camera hidden status."""
+    """SCENE-003: Validate camera object type, data, and direct render visibility."""
     camera_name = ctx.blender.active_camera_name()
     if not camera_name:
         return CheckOutcome.skipped()
 
-    if ctx.blender.camera_is_hidden(camera_name):
-        scene_name = ctx.blender.active_scene_name()
-        return CheckOutcome.with_findings([
-            DiagnosticFinding(
-                check_id=ids.RDC_SCENE_003,
-                title_key="scene.camera.hidden.title",
-                message_key="scene.camera.hidden.message",
-                message_args={"name": camera_name},
-                default_severity=Severity.WARNING,
-                confidence=Confidence.HIGH,
-                datablock=camera_name,
-                source_context=make_source_context(
-                    module="scene",
-                    owner_type="camera_object",
-                    owner_name=camera_name,
-                    property_path="Object.hide_render",
-                    references=(({
-                        "module": "scene",
-                        "owner_type": "scene_camera_assignment",
-                        "owner_name": scene_name,
-                        "object_name": camera_name,
-                    },) if scene_name else ()),
-                ),
-                evidence=make_evidence(
-                    "active_camera_hidden_from_render",
-                    camera_name=camera_name,
-                    hide_render=True,
-                ),
-                recommendation_key="recommendation.unhide_camera",
-            )
-        ])
+    type_getter = getattr(ctx.blender, "camera_object_type", None)
+    data_getter = getattr(ctx.blender, "camera_data_available", None)
+    hidden_getter = getattr(ctx.blender, "camera_is_hidden", None)
+    if not all(callable(getter) for getter in (type_getter, data_getter, hidden_getter)):
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_003,
+            title_key="scene.camera.unverifiable.title",
+            message_key="scene.camera.unverifiable.message",
+            message_args={
+                "name": camera_name,
+                "reason": "The Blender inspection adapter does not expose all required camera properties.",
+            },
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            datablock=camera_name,
+            source_context=make_source_context(
+                module="scene",
+                owner_type="camera_object",
+                owner_name=camera_name,
+                property_path="Object.type / Object.data / Object.hide_render",
+            ),
+            evidence=make_evidence(
+                "camera_object_validity_unverifiable",
+                camera_name=camera_name,
+                required_properties_available=False,
+            ),
+            recommendation_key="recommendation.verify_camera",
+        )
+        return CheckOutcome.unverifiable([finding])
 
+    camera_type = type_getter()
+    data_available = data_getter()
+    hidden = hidden_getter(camera_name)
+    findings = []
+    unverifiable = False
+
+    invalid_reasons = []
+    if camera_type is not None and camera_type != "CAMERA":
+        invalid_reasons.append(f"object type is {camera_type}, not CAMERA")
+    if data_available is False:
+        invalid_reasons.append("Camera data is not assigned")
+
+    if invalid_reasons:
+        findings.append(DiagnosticFinding(
+            check_id=ids.RDC_SCENE_003,
+            title_key="scene.camera.invalid.title",
+            message_key="scene.camera.invalid.message",
+            message_args={"name": camera_name, "reason": "; ".join(invalid_reasons)},
+            default_severity=Severity.ERROR,
+            confidence=Confidence.HIGH,
+            datablock=camera_name,
+            source_context=make_source_context(
+                module="scene",
+                owner_type="camera_object",
+                owner_name=camera_name,
+                property_path="Object.type / Object.data",
+            ),
+            evidence=make_evidence(
+                "assigned_camera_object_invalid",
+                camera_name=camera_name,
+                observed_object_type=camera_type,
+                camera_data_available=data_available,
+                invalid_reasons=invalid_reasons,
+            ),
+            recommendation_key="recommendation.assign_camera",
+        ))
+    elif camera_type is None or data_available is None:
+        unverifiable = True
+        findings.append(DiagnosticFinding(
+            check_id=ids.RDC_SCENE_003,
+            title_key="scene.camera.unverifiable.title",
+            message_key="scene.camera.unverifiable.message",
+            message_args={
+                "name": camera_name,
+                "reason": "The object type or Camera data pointer could not be read.",
+            },
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            datablock=camera_name,
+            source_context=make_source_context(
+                module="scene",
+                owner_type="camera_object",
+                owner_name=camera_name,
+                property_path="Object.type / Object.data",
+            ),
+            evidence=make_evidence(
+                "camera_object_validity_unverifiable",
+                camera_name=camera_name,
+                observed_object_type=camera_type,
+                camera_data_available=data_available,
+            ),
+            recommendation_key="recommendation.verify_camera",
+        ))
+
+    if hidden is True:
+        findings.append(DiagnosticFinding(
+            check_id=ids.RDC_SCENE_003,
+            title_key="scene.camera.hidden.title",
+            message_key="scene.camera.hidden.message",
+            message_args={"name": camera_name},
+            default_severity=Severity.WARNING,
+            confidence=Confidence.HIGH,
+            datablock=camera_name,
+            source_context=make_source_context(
+                module="scene",
+                owner_type="camera_object",
+                owner_name=camera_name,
+                property_path="Object.hide_render",
+            ),
+            evidence=make_evidence(
+                "active_camera_hidden_from_render",
+                camera_name=camera_name,
+                hide_render=True,
+            ),
+            recommendation_key="recommendation.unhide_camera",
+        ))
+    elif hidden is None:
+        unverifiable = True
+        findings.append(DiagnosticFinding(
+            check_id=ids.RDC_SCENE_003,
+            title_key="scene.camera.unverifiable.title",
+            message_key="scene.camera.unverifiable.message",
+            message_args={
+                "name": camera_name,
+                "reason": "The direct render-visibility property could not be read.",
+            },
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            datablock=camera_name,
+            source_context=make_source_context(
+                module="scene",
+                owner_type="camera_object",
+                owner_name=camera_name,
+                property_path="Object.hide_render",
+            ),
+            evidence=make_evidence(
+                "camera_render_visibility_unverifiable",
+                camera_name=camera_name,
+                hide_render=None,
+            ),
+            recommendation_key="recommendation.verify_camera",
+        ))
+
+    if unverifiable:
+        return CheckOutcome.unverifiable(findings)
+    if findings:
+        return CheckOutcome.with_findings(findings)
     return CheckOutcome.passed()
+

@@ -30,11 +30,31 @@ MESSAGES_EN: dict[str, str] = {
     "proj.path.not_file.message": (
         "The saved project path points to a {object_type}, not a regular .blend file: {path}"
     ),
+    "proj.root.unverifiable.title": "Project-relative path base unverifiable",
+    "proj.root.unverifiable.message": (
+        "The project root required to resolve Blender-relative paths could not be verified: {reason}"
+    ),
+    "proj.root.missing.title": "Project-relative path base missing",
+    "proj.root.missing.message": "The project root directory does not exist: {path}",
+    "proj.root.wrong_type.title": "Project-relative path base is not a directory",
+    "proj.root.wrong_type.message": "The project root resolves to a {object_type}, not a directory.",
 
     # -- env ----------------------------------------------------------------
     "env.version.title": "Blender version",
     "env.version.message": (
         "The project was last saved with Blender {version}."
+    ),
+    "env.engine.available.title": "Local render engine available",
+    "env.engine.available.message": (
+        "The configured render engine '{engine}' is registered in this Blender session."
+    ),
+    "env.engine.missing.title": "Local render engine unavailable",
+    "env.engine.missing.message": (
+        "The configured render engine '{engine}' is not registered in this Blender session."
+    ),
+    "env.engine.unverifiable.title": "Local render engine availability unverifiable",
+    "env.engine.unverifiable.message": (
+        "The local render engine registry could not be inspected for '{engine}'."
     ),
 
     # -- render output ------------------------------------------------------
@@ -58,6 +78,14 @@ MESSAGES_EN: dict[str, str] = {
     "out.dir.not_directory.message": (
         "The output path parent exists but is a {object_type}, not a directory: {path}"
     ),
+    "out.format.configured.title": "Output format configuration",
+    "out.format.configured.message": (
+        "Output format is {file_format} with {color_mode} color and {color_depth}-bit channels."
+    ),
+    "out.format.unverifiable.title": "Output format configuration unverifiable",
+    "out.format.unverifiable.message": (
+        "The core output format settings could not be inspected reliably."
+    ),
 
     # -- scene & camera -----------------------------------------------------
     "scene.missing.title": "Active scene available",
@@ -66,9 +94,17 @@ MESSAGES_EN: dict[str, str] = {
     "scene.camera.missing.message": (
         "The scene has no active render camera."
     ),
-    "scene.camera.hidden.title": "Camera object validity",
+    "scene.camera.hidden.title": "Camera hidden from render",
     "scene.camera.hidden.message": (
         "The active camera '{name}' is hidden from render."
+    ),
+    "scene.camera.invalid.title": "Invalid active camera object",
+    "scene.camera.invalid.message": (
+        "The assigned camera '{name}' is invalid: {reason}"
+    ),
+    "scene.camera.unverifiable.title": "Camera object validity unverifiable",
+    "scene.camera.unverifiable.message": (
+        "The assigned camera '{name}' could not be fully inspected: {reason}"
     ),
 
     # -- compositor ---------------------------------------------------------
@@ -91,6 +127,24 @@ MESSAGES_EN: dict[str, str] = {
     "ext.packed.title": "Packed images",
     "ext.packed.message": (
         "{count} image(s) are packed into the .blend file."
+    ),
+    "ext.library.missing.title": "Linked Blender library missing",
+    "ext.library.missing.message": (
+        "The linked Blender library '{name}' is missing at: {path}"
+    ),
+    "ext.library.unverifiable.title": "Linked Blender library availability unverifiable",
+    "ext.library.unverifiable.message": (
+        "The linked Blender library '{name}' could not be checked: {reason}"
+    ),
+    "ext.usage.summary.title": "Dependency usage classification",
+    "ext.usage.summary.message": (
+        "Classified {resource_count} supported resource(s): {active_count} active, "
+        "{indirect_count} indirect, {inactive_count} inactive, {unused_count} unused, "
+        "{unknown_count} unknown."
+    ),
+    "ext.usage.unverifiable.title": "Dependency usage classification unverifiable",
+    "ext.usage.unverifiable.message": (
+        "The supported dependency usage inventory could not be inspected reliably."
     ),
     "ext.image.unverifiable.title": "Image resource path unverifiable",
     "ext.image.unverifiable.message": (
@@ -142,6 +196,9 @@ MESSAGES_EN: dict[str, str] = {
     "recommendation.unhide_camera": (
         "Unhide the camera or disable 'Hide in Render'."
     ),
+    "recommendation.verify_camera": (
+        "Verify that the assigned object is a valid Camera object with Camera data and readable render visibility."
+    ),
     "recommendation.fix_compositor": (
         "Add a Composite Output node to the compositor tree or "
         "disable compositing."
@@ -153,6 +210,12 @@ MESSAGES_EN: dict[str, str] = {
     "recommendation.verify_resource_path": (
         "Verify the resource path and the saved project base; RDC did not "
         "guess a path relative to the process working directory."
+    ),
+    "recommendation.verify_output_format": (
+        "Review the render output format and core image settings in Output Properties."
+    ),
+    "recommendation.verify_render_engine": (
+        "Check whether the required render engine is installed and registered in this Blender session."
     ),
 
     # -- internal ----------------------------------------------------------

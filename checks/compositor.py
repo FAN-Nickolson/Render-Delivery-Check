@@ -57,10 +57,67 @@ def check_compositor_enabled(ctx: CheckContext) -> CheckOutcome:
 
 
 @read_only_check
+@mark_check(ids.RDC_COMP_002)
+def check_compositor_tree_availability(ctx: CheckContext) -> CheckOutcome:
+    """COMP-002: Detect a missing compositor tree when compositing is enabled."""
+    if not ctx.blender.compositor_enabled():
+        return CheckOutcome.skipped()
+
+    available_getter = getattr(ctx.blender, "compositor_tree_available", None)
+    if callable(available_getter):
+        available = bool(available_getter())
+    else:
+        available = bool(ctx.blender.compositor_tree_name())
+
+    if not available:
+        scene_name, tree_name = _compositor_owner(ctx)
+        property_path_getter = getattr(ctx.blender, "compositor_tree_property_path", None)
+        property_path = property_path_getter() if callable(property_path_getter) else None
+        return CheckOutcome.with_findings([
+            DiagnosticFinding(
+                check_id=ids.RDC_COMP_002,
+                title_key="comp.tree.missing.title",
+                message_key="comp.tree.missing.message",
+                default_severity=Severity.WARNING,
+                confidence=Confidence.HIGH,
+                source_context=make_source_context(
+                    module="compositor",
+                    owner_type="compositor_tree_context",
+                    owner_name=tree_name,
+                    property_path=property_path,
+                    references=(({
+                        "module": "compositor",
+                        "owner_type": "active_scene_compositor",
+                        "owner_name": scene_name,
+                        "resource_detail": "Compositing is enabled but the node tree is unavailable.",
+                    },) if scene_name else ()),
+                ),
+                evidence=make_evidence(
+                    "compositor_tree_unavailable",
+                    compositor_enabled=True,
+                    compositor_tree_available=False,
+                ),
+                recommendation_key="recommendation.fix_compositor",
+            )
+        ])
+    return CheckOutcome.passed()
+
+
+@read_only_check
 @mark_check(ids.RDC_COMP_003)
 def check_composite_output(ctx: CheckContext) -> CheckOutcome:
     """COMP-003: Detect absence of a required Composite output node."""
     if not ctx.blender.compositor_enabled():
+        return CheckOutcome.skipped()
+
+    tree_available_getter = getattr(ctx.blender, "compositor_tree_available", None)
+    tree_available = (
+        bool(tree_available_getter())
+        if callable(tree_available_getter)
+        else bool(ctx.blender.compositor_tree_name())
+    )
+    if not tree_available:
+        # COMP-002 owns tree availability. Do not duplicate its finding here.
         return CheckOutcome.skipped()
 
     if not ctx.blender.composite_node_present():

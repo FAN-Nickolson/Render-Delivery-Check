@@ -9,7 +9,7 @@ import os
 from ..core import ids
 from ..core.confidence import Confidence
 from ..core.path_results import FilesystemState, PathResolutionStatus
-from ..core.read_only import CheckContext, mark_check, read_only_check
+from ..core.read_only import CheckContext, UsageClass, mark_check, read_only_check
 from ..core.result import CheckOutcome, DiagnosticFinding
 from ..core.severity import Severity
 from ..core.traceability import make_evidence, make_source_context
@@ -312,6 +312,235 @@ def check_missing_images(ctx: CheckContext) -> CheckOutcome:
         unverifiable_message_key="ext.image.unverifiable.message",
         resource_label="image file or UDIM tile",
     )
+
+
+@read_only_check
+@mark_check(ids.RDC_EXT_002)
+def check_linked_library_availability(ctx: CheckContext) -> CheckOutcome:
+    """EXT-002: Inspect active linked libraries without guessing unknown usage."""
+    getter = getattr(ctx.blender, "libraries", None)
+    if not callable(getter):
+        resources = None
+    else:
+        resources = getter()
+
+    if resources is None:
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_EXT_002,
+            title_key="ext.library.unverifiable.title",
+            message_key="ext.library.unverifiable.message",
+            message_args={"name": "Linked libraries", "reason": "Library inventory could not be read."},
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=make_source_context(
+                module="external_dependencies",
+                owner_type="linked_library_inventory",
+                owner_name=None,
+                property_path="bpy.data.libraries",
+            ),
+            evidence=make_evidence(
+                "linked_library_inventory_unverifiable",
+                inventory_available=False,
+                inventory_read_failed=True,
+            ),
+            recommendation_key="recommendation.verify_resource_path",
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    active_resources = []
+    unknown_resources = []
+    for resource in resources:
+        try:
+            usage = ctx.resources.classify(resource)
+        except Exception:
+            usage = UsageClass.UNKNOWN
+        if not isinstance(usage, UsageClass):
+            usage = UsageClass.UNKNOWN
+        if usage in {UsageClass.ACTIVE, UsageClass.INDIRECT}:
+            active_resources.append(resource)
+        elif usage is UsageClass.UNKNOWN:
+            unknown_resources.append(resource)
+        # INACTIVE and UNUSED libraries do not block delivery of the active
+        # scene. Their classification remains visible in EXT-004.
+
+    availability_outcome = _resource_availability(
+        ctx,
+        active_resources,
+        check_id=ids.RDC_EXT_002,
+        title_key="ext.library.missing.title",
+        message_key="ext.library.missing.message",
+        unverifiable_title_key="ext.library.unverifiable.title",
+        unverifiable_message_key="ext.library.unverifiable.message",
+        resource_label="linked Blender library",
+    )
+
+    if not unknown_resources:
+        return availability_outcome
+
+    unknown_findings = []
+    for resource in unknown_resources:
+        source_context = _source_context_for_resources((resource,))
+        unknown_findings.append(
+            DiagnosticFinding(
+                check_id=ids.RDC_EXT_002,
+                title_key="ext.library.unverifiable.title",
+                message_key="ext.library.unverifiable.message",
+                message_args={
+                    "name": resource.name,
+                    "reason": "Library usage could not be classified within the supported scene-reference scope.",
+                },
+                default_severity=Severity.WARNING,
+                confidence=Confidence.LOW,
+                datablock=resource.name,
+                file_path=resource.file_path,
+                source_context=source_context,
+                target_dependency=False,
+                evidence=make_evidence(
+                    "linked_library_usage_unverifiable",
+                    availability_state="not_assessed",
+                    usage_class=UsageClass.UNKNOWN.value,
+                    usage_scan_complete=bool(resource.usage_scan_complete),
+                    filesystem_lookup_performed=False,
+                ),
+                recommendation_key="recommendation.verify_resource_path",
+            )
+        )
+
+    combined_findings = list(availability_outcome.findings) + unknown_findings
+    return CheckOutcome.unverifiable(combined_findings)
+
+
+@read_only_check
+@mark_check(ids.RDC_EXT_004)
+def check_dependency_usage_classification(ctx: CheckContext) -> CheckOutcome:
+    """EXT-004: Classify supported image and linked-library usage conservatively."""
+    getter = getattr(ctx.blender, "dependency_inventory", None)
+    if not callable(getter):
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_EXT_004,
+            title_key="ext.usage.unverifiable.title",
+            message_key="ext.usage.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=make_source_context(
+                module="external_dependencies",
+                owner_type="dependency_usage_inventory",
+                owner_name=None,
+                property_path="supported scene resource references",
+            ),
+            evidence=make_evidence(
+                "dependency_usage_inventory_unverifiable",
+                inventory_available=False,
+            ),
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    inventory = getter()
+    if inventory is None:
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_EXT_004,
+            title_key="ext.usage.unverifiable.title",
+            message_key="ext.usage.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=make_source_context(
+                module="external_dependencies",
+                owner_type="dependency_usage_inventory",
+                owner_name=None,
+                property_path="bpy.data.images / bpy.data.libraries / supported scene references",
+            ),
+            evidence=make_evidence(
+                "dependency_usage_inventory_unverifiable",
+                inventory_available=False,
+                inventory_read_failed=True,
+            ),
+            recommendation_key="recommendation.verify_resource_path",
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    resources = tuple(inventory)
+    if not resources:
+        return CheckOutcome.passed()
+
+    counts = {usage.value: 0 for usage in UsageClass}
+    details = []
+    source_refs = []
+    source_modules = set()
+    unknown_scan_count = 0
+
+    for resource in resources:
+        try:
+            usage = ctx.resources.classify(resource)
+            if not isinstance(usage, UsageClass):
+                usage = UsageClass.UNKNOWN
+        except Exception:
+            usage = UsageClass.UNKNOWN
+        counts[usage.value] += 1
+        if not getattr(resource, "usage_scan_complete", True):
+            unknown_scan_count += 1
+        details.append({
+            "name": resource.name,
+            "kind": resource.kind.value,
+            "usage_class": usage.value,
+            "reference_count": len(resource.references),
+            "usage_scan_complete": bool(getattr(resource, "usage_scan_complete", True)),
+        })
+        for reference in resource.references:
+            source_refs.append({
+                "module": reference.module,
+                "owner_type": reference.owner_type,
+                "owner_name": reference.owner_name,
+                "node_name": reference.node_name,
+                "object_name": reference.object_name,
+                "resource_detail": reference.resource_detail,
+            })
+            source_modules.add(reference.module)
+
+    source_module = (
+        "multiple" if len(source_modules) > 1
+        else (next(iter(source_modules)) if source_modules else "external_dependencies")
+    )
+    finding = DiagnosticFinding(
+        check_id=ids.RDC_EXT_004,
+        title_key="ext.usage.summary.title",
+        message_key="ext.usage.summary.message",
+        message_args={
+            "resource_count": len(resources),
+            "active_count": counts[UsageClass.ACTIVE.value],
+            "indirect_count": counts[UsageClass.INDIRECT.value],
+            "inactive_count": counts[UsageClass.INACTIVE.value],
+            "unused_count": counts[UsageClass.UNUSED.value],
+            "unknown_count": counts[UsageClass.UNKNOWN.value],
+        },
+        default_severity=Severity.INFORMATION,
+        confidence=Confidence.MEDIUM,
+        source_context=make_source_context(
+            module=source_module,
+            modules=tuple(sorted(source_modules)),
+            owner_type="dependency_usage_inventory",
+            owner_name=None,
+            property_path="supported direct scene image references and linked library users",
+            references=source_refs,
+        ),
+        target_dependency=bool(
+            counts[UsageClass.ACTIVE.value] or counts[UsageClass.INDIRECT.value]
+        ),
+        evidence=make_evidence(
+            "supported_dependency_usage_classified",
+            analysis_scope=(
+                "All scenes; direct material/world/compositor image references and "
+                "direct linked datablock users. Nested node groups, Geometry Nodes, "
+                "and unsupported dependency graphs are not traversed."
+            ),
+            resource_count=len(resources),
+            usage_class_counts=counts,
+            usage_scan_incomplete_count=unknown_scan_count,
+            resources=details,
+        ),
+    )
+    if counts[UsageClass.UNKNOWN.value] or unknown_scan_count:
+        return CheckOutcome.unverifiable([finding])
+    return CheckOutcome.with_findings([finding])
 
 
 @read_only_check

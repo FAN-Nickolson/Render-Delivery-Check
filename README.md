@@ -11,7 +11,7 @@ Render Delivery Check is a read-only Blender Extension designed to audit `.blend
   - *Local Workstation:* Ideal for local renders.
   - *Network Render Farm:* Flags absolute paths and missing network resources.
   - *Portable Project:* Ensures everything is packed or relative.
-- **16 Registered Checks:** Covers Project integrity, Render Output, Scene & Camera, Compositor, External Dependencies, and Environment. The registry is still a subset of the 50-check Revision 3 catalog.
+- **22 Registered Checks:** All 19 Revision 3 MVP checks are registered, plus three additional 1.0 checks (`RDC-PROJ-003`, `RDC-EXT-005`, and `RDC-EXT-010`). The full Revision 3 catalog contains 50 checks; the remaining 1.0 and 1.x checks are not all implemented in this increment.
 - **Clear UI:** Displays errors, warnings, and info directly in the 3D Viewport sidebar with quick filters.
 
 ## Installation
@@ -37,18 +37,20 @@ Render Delivery Check is a read-only Blender Extension designed to audit `.blend
 4. Select your **Delivery Profile**.
 5. Choose the **Audit Scope** (Full Audit or specific modules).
 6. Click **Run Audit**.
-7. Review the findings. Use the filter buttons to hide or show Errors, Warnings, and Info.
+7. Review findings, execution statuses, and the Evidence & Source section. Use the filter buttons to hide or show Errors, Warnings, and Information.
 
 ## Diagnostic Modules
 
-RDC currently registers a subset of the Revision 3 checks across these modules:
+The 1.0.9 registry contains all 19 MVP checks and three additional 1.0 checks:
 
-- **Project (`PROJ`):** Saved state, filepath type, local file existence.
-- **Render Output (`OUT`):** Output path validity, directory existence.
-- **Scene & Camera (`SCENE`):** Active camera presence, render visibility.
-- **Compositor (`COMP`):** Node tree state, Composite Output node presence.
-- **External Dependencies (`EXT`):** Missing still-image and UDIM tile files, packed-image state, MovieClip/movie-file availability, and the current frame path for supported image sequences.
-- **Environment (`ENV`):** Blender version context.
+- **Project (`PROJ`):** Saved state, filepath form, saved project path availability, and project-root context for Blender-relative paths.
+- **Render Output (`OUT`):** Output path configuration/type, directory availability, and core image format settings.
+- **Scene & Camera (`SCENE`):** Active scene, assigned camera, camera object type/data, and direct camera render visibility.
+- **Compositor (`COMP`):** Enabled state, version-specific node-tree availability, and Composite output presence.
+- **External Dependencies (`EXT`):** Missing still-image/UDIM files, linked library availability, packed image state, supported dependency usage classification, MovieClip availability, and current-frame Image Sequence availability.
+- **Environment (`ENV`):** Saved-file Blender version/build and locally observable render-engine availability.
+
+The 1.0.9 implementation deliberately keeps its inventory bounded. Nested node groups, Geometry Nodes, Video Sequencer strip availability, full image-sequence frame coverage, and other complex resource graphs are deferred or outside the 19-check MVP scope. A bounded `UNUSED` classification means no supported reference was found in the declared analysis scope; it is not proof that no external workflow uses the resource.
 
 ## Compatibility
 
@@ -58,12 +60,47 @@ Target versions for validation:
 - Blender 5.2 LTS
 - Blender 5.3
 
-User runtime verification has been completed on Blender 5.2.3 LTS for product
-increments 1.0.1 through 1.0.7, including P0 and P1-1 through P1-5 scenarios.
-The current 1.0.8 P1-6 increment still requires its own Blender runtime smoke
-test. Blender 4.5 LTS and 5.3 have not yet completed installation/runtime
-verification. Compatibility is not considered confirmed for a target version
-until the current release has passed installation and runtime tests there.
+User runtime verification has been completed on Blender 5.2.3 LTS for increments
+1.0.1 through 1.0.8, including P0 and P1-1 through P1-6. The current 1.0.9
+P1-7 increment requires its own Blender runtime smoke test. Blender 4.5 LTS
+and 5.3 have not yet completed installation/runtime verification. Compatibility
+is not considered confirmed for a target version until the current release has
+passed installation and runtime tests there.
+
+## P1-7 MVP completion (1.0.9)
+
+The 1.0.9 increment registers all 19 MVP IDs defined by Revision 3, plus three
+previously implemented 1.0 checks, for 22 registered checks total. The six newly
+implemented MVP checks are:
+
+- `RDC-PROJ-004` — project-root availability for Blender-relative path resolution.
+- `RDC-OUT-004` — core output image-format settings.
+- `RDC-COMP-002` — compositor node-tree availability when compositing is enabled.
+- `RDC-EXT-002` — linked-library availability, limited to confirmed active/indirect dependencies.
+- `RDC-EXT-004` — bounded resource usage classification (`ACTIVE`, `INDIRECT`, `INACTIVE`, `UNUSED`, `UNKNOWN`).
+- `RDC-ENV-002` — locally observable render-engine availability only; target-machine availability is not assessed.
+
+For `RDC-EXT-004`, image references are directly inspected in materials,
+World, and enabled Compositor trees across scenes. Linked-library usage is
+inspected through supported direct scene datablock relationships. Nested node
+groups, Geometry Nodes, linked asset graphs, and other unsupported dependency
+relationships are not traversed. Incomplete library scans are classified as
+`UNKNOWN`; missing unknown resources are not described as confirmed active
+render failures and are not checked on disk as though their active use had been
+established.
+
+`RDC-ENV-002` must not use `RenderSettings.engine` enum items as a live
+availability registry. Blender 5.2 API documentation exposes a constrained
+engine enum surface, while render engines can be registered separately. When
+RDC cannot inspect a reliable local registry, the check reports
+`UNVERIFIABLE`, not a false missing-engine error. Local engine availability
+does not establish availability on another computer.
+
+Run the standard-library regression suite with
+`python -m unittest discover -s tests -v`. Run
+`tools/blender_p1_7_mvp_completion_smoke_test.py` inside an installed Blender
+session to check registry closure, inspection adapters, full 22-check execution,
+traceability contracts, and clean-project state.
 
 ## License
 
@@ -96,10 +133,10 @@ were deliberately outside this check. P1-3 in 1.0.5 adds bounded support for
 MovieClip/movie resources, current image-sequence frames, and external UDIM
 tiles; see the following section.
 
-Packed-image reporting is registered as `RDC-EXT-003`, matching Revision 3;
-`RDC-EXT-002` remains the linked-library check and is not yet implemented.
-Nested node groups, Geometry Nodes, linked asset graphs and node-connectivity
-analysis are deferred to the complex dependency graph scope. When the same
+Packed-image reporting is registered as `RDC-EXT-003`, and linked-library
+availability is implemented as `RDC-EXT-002` in 1.0.9. Nested node groups,
+Geometry Nodes, linked asset graphs and node-connectivity analysis are deferred
+to the complex dependency graph scope. When the same
 normalized missing path is referenced from more than one supported context,
 RDC emits one finding and preserves the references in `source_context` and
 `evidence`.

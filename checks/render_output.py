@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 
 from ..core import ids
 from ..core.confidence import Confidence
@@ -193,3 +194,60 @@ def check_output_dir_exists(ctx: CheckContext) -> CheckOutcome:
         ])
 
     return CheckOutcome.passed()
+
+
+@read_only_check
+@mark_check(ids.RDC_OUT_004)
+def check_output_format_configuration(ctx: CheckContext) -> CheckOutcome:
+    """OUT-004: Report configured output format and core image settings."""
+    getter = getattr(ctx.blender, "output_format_settings", None)
+    settings = getter() if callable(getter) else None
+    required = ("file_format", "color_mode", "color_depth")
+    if not isinstance(settings, Mapping) or any(
+        not isinstance(settings.get(key), str) or not settings.get(key).strip()
+        for key in required
+    ):
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_OUT_004,
+            title_key="out.format.unverifiable.title",
+            message_key="out.format.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_output_source(ctx, "Scene.render.image_settings"),
+            evidence=make_evidence(
+                "output_format_settings_unverifiable",
+                required_settings_available=False,
+                available_setting_names=sorted(
+                    str(key) for key in settings
+                ) if isinstance(settings, Mapping) else [],
+            ),
+            recommendation_key="recommendation.verify_output_format",
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    optional_settings = {
+        key: value for key, value in settings.items()
+        if key not in required and value is not None
+    }
+    return CheckOutcome.with_findings([
+        DiagnosticFinding(
+            check_id=ids.RDC_OUT_004,
+            title_key="out.format.configured.title",
+            message_key="out.format.configured.message",
+            message_args={
+                "file_format": settings["file_format"],
+                "color_mode": settings["color_mode"],
+                "color_depth": settings["color_depth"],
+            },
+            default_severity=Severity.INFORMATION,
+            confidence=Confidence.HIGH,
+            source_context=_output_source(ctx, "Scene.render.image_settings"),
+            evidence=make_evidence(
+                "output_format_configuration_observed",
+                file_format=settings["file_format"],
+                color_mode=settings["color_mode"],
+                color_depth=settings["color_depth"],
+                optional_format_settings=optional_settings,
+            ),
+        )
+    ])
