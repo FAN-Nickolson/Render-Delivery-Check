@@ -15,6 +15,7 @@ from .confidence import Confidence
 from .execution_status import ExecutionStatus
 from .ids import ModuleName, module_for_check_id
 from .severity import Severity
+from .traceability import validate_evidence_payload, validate_source_context_payload
 
 
 def _require_non_empty_string(value: object, field_name: str) -> None:
@@ -122,10 +123,16 @@ class DiagnosticFinding:
         object.__setattr__(
             self, "message_args", _require_mapping(self.message_args, "message_args")
         )
-        object.__setattr__(
-            self, "source_context", _require_mapping(self.source_context, "source_context")
-        )
-        object.__setattr__(self, "evidence", _require_mapping(self.evidence, "evidence"))
+        source_context = _require_mapping(self.source_context, "source_context")
+        evidence = _require_mapping(self.evidence, "evidence")
+        if not source_context:
+            raise ValueError("source_context must identify the inspection origin")
+        if not evidence:
+            raise ValueError("evidence must contain an explicit observation")
+        validate_source_context_payload(source_context)
+        validate_evidence_payload(evidence)
+        object.__setattr__(self, "source_context", source_context)
+        object.__setattr__(self, "evidence", evidence)
 
     @property
     def module(self) -> ModuleName:

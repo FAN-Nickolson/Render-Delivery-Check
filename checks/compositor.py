@@ -3,18 +3,29 @@
 """Compositor checks (COMP-*)."""
 
 from __future__ import annotations
+
 from ..core import ids
 from ..core.confidence import Confidence
 from ..core.read_only import CheckContext, mark_check, read_only_check
 from ..core.result import CheckOutcome, DiagnosticFinding
 from ..core.severity import Severity
+from ..core.traceability import make_evidence, make_source_context
+
+
+def _compositor_owner(ctx: CheckContext):
+    scene_name = ctx.blender.active_scene_name()
+    tree_name_getter = getattr(ctx.blender, "compositor_tree_name", None)
+    tree_name = tree_name_getter() if callable(tree_name_getter) else None
+    return scene_name, tree_name
 
 
 @read_only_check
 @mark_check(ids.RDC_COMP_001)
 def check_compositor_enabled(ctx: CheckContext) -> CheckOutcome:
     """COMP-001: Report whether compositing is enabled."""
-    if ctx.blender.compositor_enabled():
+    enabled = ctx.blender.compositor_enabled()
+    if enabled:
+        scene_name, tree_name = _compositor_owner(ctx)
         return CheckOutcome.with_findings([
             DiagnosticFinding(
                 check_id=ids.RDC_COMP_001,
@@ -22,6 +33,24 @@ def check_compositor_enabled(ctx: CheckContext) -> CheckOutcome:
                 message_key="comp.enabled.message",
                 default_severity=Severity.INFORMATION,
                 confidence=Confidence.HIGH,
+                source_context=make_source_context(
+                    module="compositor",
+                    owner_type="compositor_tree",
+                    owner_name=tree_name,
+                    property_path="Scene.render.use_compositing",
+                    references=(({
+                        "module": "compositor",
+                        "owner_type": "active_scene_compositor",
+                        "owner_name": scene_name,
+                        "resource_detail": "Compositor is enabled for rendering.",
+                    },) if scene_name else ()),
+                ),
+                evidence=make_evidence(
+                    "compositor_enabled_for_render",
+                    compositor_enabled=True,
+                    active_scene_available=bool(scene_name),
+                    compositor_tree_available=bool(tree_name),
+                ),
             )
         ])
     return CheckOutcome.passed()
@@ -35,6 +64,7 @@ def check_composite_output(ctx: CheckContext) -> CheckOutcome:
         return CheckOutcome.skipped()
 
     if not ctx.blender.composite_node_present():
+        scene_name, tree_name = _compositor_owner(ctx)
         return CheckOutcome.with_findings([
             DiagnosticFinding(
                 check_id=ids.RDC_COMP_003,
@@ -42,6 +72,24 @@ def check_composite_output(ctx: CheckContext) -> CheckOutcome:
                 message_key="comp.composite.missing.message",
                 default_severity=Severity.ERROR,
                 confidence=Confidence.HIGH,
+                source_context=make_source_context(
+                    module="compositor",
+                    owner_type="compositor_tree",
+                    owner_name=tree_name,
+                    property_path="CompositorNodeTree.nodes",
+                    references=(({
+                        "module": "compositor",
+                        "owner_type": "active_scene_compositor",
+                        "owner_name": scene_name,
+                        "resource_detail": "No active Composite output node was found.",
+                    },) if scene_name else ()),
+                ),
+                evidence=make_evidence(
+                    "compositor_output_missing",
+                    compositor_enabled=True,
+                    composite_output_present=False,
+                    compositor_tree_available=bool(tree_name),
+                ),
                 recommendation_key="recommendation.fix_compositor",
             )
         ])

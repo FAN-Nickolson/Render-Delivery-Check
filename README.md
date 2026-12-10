@@ -55,10 +55,15 @@ RDC currently registers a subset of the Revision 3 checks across these modules:
 Target versions for validation:
 
 - Blender 4.5 LTS
-- Blender 5.2 LTS (the 1.0.6 P1-4 development build is being tested first on 5.2.3 LTS)
+- Blender 5.2 LTS
 - Blender 5.3
 
-Compatibility is not considered confirmed for a target version until the extension has passed installation and runtime tests in that Blender release.
+User runtime verification has been completed on Blender 5.2.3 LTS for product
+increments 1.0.1 through 1.0.7, including P0 and P1-1 through P1-5 scenarios.
+The current 1.0.8 P1-6 increment still requires its own Blender runtime smoke
+test. Blender 4.5 LTS and 5.3 have not yet completed installation/runtime
+verification. Compatibility is not considered confirmed for a target version
+until the current release has passed installation and runtime tests there.
 
 ## License
 
@@ -145,3 +150,27 @@ Run the standard-library regression suite with
 `python -m unittest discover -s tests -v`. The 1.0.7 Blender smoke test checks
 these contracts using Python-only objects and reports the clean-project dirty
 state; it does not create or alter Blender datablocks.
+
+
+## Finding traceability (1.0.8)
+
+Every diagnostic finding now carries versioned `evidence` and `source_context`
+payloads (`schema_version: 1`). Evidence must include a non-empty `observation`
+that states what was directly observed; check-specific facts retain stable JSON
+values. Source context identifies the inspected origin module, owner type/name
+when available, property path, and supported scene/compositor references.
+Unknown owner identities remain null or absent from reference lists; RDC does
+not invent object names or paths.
+
+The Core rejects empty or unversioned evidence and unstructured source context.
+Both payloads are recursively frozen before entering an audit report. External
+resource findings preserve aggregated references, including compositor
+provenance, and identify target dependencies. The N-panel now presents a
+compact Evidence & Source section for each finding, including known source
+modules, owner/property context, reference details and selected evidence facts,
+while avoiding a second display of raw absolute path identities.
+
+Run `python -m unittest discover -s tests -v` for the standard-library suite.
+Run `tools/blender_p1_6_traceability_smoke_test.py` inside an installed Blender
+session to check payload validation, runtime display data, and clean-project
+state.

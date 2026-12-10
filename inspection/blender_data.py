@@ -73,6 +73,12 @@ class BlenderInspector:
         from .compatibility import compositor_is_enabled
         return compositor_is_enabled(self._scene)
 
+    def compositor_tree_name(self) -> Optional[str]:
+        """Return the assigned compositor tree name when one is available."""
+        from .compatibility import get_compositor_tree
+        tree = get_compositor_tree(self._scene)
+        return getattr(tree, "name", None) if tree is not None else None
+
     def composite_node_present(self) -> bool:
         from .compatibility import (
             get_compositor_tree,

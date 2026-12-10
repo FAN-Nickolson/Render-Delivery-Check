@@ -12,7 +12,19 @@ from ..core.path_results import FilesystemState, PathResolutionStatus
 from ..core.read_only import CheckContext, mark_check, read_only_check
 from ..core.result import CheckOutcome, DiagnosticFinding
 from ..core.severity import Severity
+from ..core.traceability import make_evidence, make_source_context
 from .path_semantics import inspect_path, resolve_path
+
+
+def _output_source(ctx: CheckContext, property_path: str):
+    scene_name_getter = getattr(ctx.blender, "active_scene_name", None)
+    scene_name = scene_name_getter() if callable(scene_name_getter) else None
+    return make_source_context(
+        module="render_output",
+        owner_type="scene_render_settings",
+        owner_name=scene_name,
+        property_path=property_path,
+    )
 
 
 @read_only_check
@@ -29,7 +41,11 @@ def check_output_path_defined(ctx: CheckContext) -> CheckOutcome:
                 message_key="out.path.empty.message",
                 default_severity=Severity.ERROR,
                 confidence=Confidence.HIGH,
-                evidence={"path": path},
+                source_context=_output_source(ctx, "Scene.render.filepath"),
+                evidence=make_evidence(
+                    "output_path_empty",
+                    path_configured=False,
+                ),
                 recommendation_key="recommendation.set_output_path",
             )
         ])
@@ -57,14 +73,21 @@ def check_output_path_type(ctx: CheckContext) -> CheckOutcome:
                 default_severity=Severity.INFORMATION,
                 confidence=Confidence.HIGH,
                 file_path=path,
-                evidence={"is_absolute": True},
+                source_context=_output_source(ctx, "Scene.render.filepath"),
+                evidence=make_evidence(
+                    "absolute_output_path",
+                    is_absolute=True,
+                    path_style="native_absolute",
+                ),
                 recommendation_key="recommendation.use_relative",
             )
         ])
     return CheckOutcome.passed()
 
 
-def _output_dir_unverifiable(path: str, reason: str, evidence: dict) -> CheckOutcome:
+def _output_dir_unverifiable(
+    ctx: CheckContext, path: str, reason: str, evidence: dict
+) -> CheckOutcome:
     finding = DiagnosticFinding(
         check_id=ids.RDC_OUT_003,
         title_key="out.dir.unverifiable.title",
@@ -73,7 +96,8 @@ def _output_dir_unverifiable(path: str, reason: str, evidence: dict) -> CheckOut
         default_severity=Severity.WARNING,
         confidence=Confidence.LOW,
         file_path=path,
-        evidence={"availability_state": "unverifiable", **evidence},
+        source_context=_output_source(ctx, "Scene.render.filepath"),
+        evidence=make_evidence("output_directory_unverifiable", **evidence),
         recommendation_key="recommendation.verify_resource_path",
     )
     return CheckOutcome.unverifiable([finding])
@@ -90,9 +114,11 @@ def check_output_dir_exists(ctx: CheckContext) -> CheckOutcome:
     resolution = resolve_path(ctx.paths, path)
     if resolution.status is not PathResolutionStatus.RESOLVED:
         return _output_dir_unverifiable(
+            ctx,
             path,
             resolution.reason or resolution.status.value,
             {
+                "availability_state": "unverifiable",
                 "path_resolution_status": resolution.status.value,
                 "path_resolution_reason": resolution.reason,
             },
@@ -115,11 +141,14 @@ def check_output_dir_exists(ctx: CheckContext) -> CheckOutcome:
                 default_severity=Severity.ERROR,
                 confidence=Confidence.HIGH,
                 file_path=dir_path,
-                evidence={
-                    "availability_state": "missing",
-                    "filesystem_reason": observation.reason,
-                    "filesystem_error_code": observation.error_code,
-                },
+                source_context=_output_source(ctx, "Scene.render.filepath"),
+                evidence=make_evidence(
+                    "output_directory_missing",
+                    availability_state="missing",
+                    filesystem_reason=observation.reason,
+                    filesystem_error_code=observation.error_code,
+                    resolved_path_identity=dir_path,
+                ),
                 recommendation_key="recommendation.create_directory",
             )
         ])
@@ -131,12 +160,14 @@ def check_output_dir_exists(ctx: CheckContext) -> CheckOutcome:
             else "Filesystem metadata could not be inspected."
         )
         return _output_dir_unverifiable(
+            ctx,
             dir_path,
             reason,
             {
                 "filesystem_state": observation.state.value,
                 "filesystem_reason": observation.reason,
                 "filesystem_error_code": observation.error_code,
+                "resolved_path_identity": dir_path,
             },
         )
 
@@ -150,10 +181,13 @@ def check_output_dir_exists(ctx: CheckContext) -> CheckOutcome:
                 default_severity=Severity.ERROR,
                 confidence=Confidence.HIGH,
                 file_path=dir_path,
-                evidence={
-                    "availability_state": "wrong_type",
-                    "observed_object_type": observation.object_type,
-                },
+                source_context=_output_source(ctx, "Scene.render.filepath"),
+                evidence=make_evidence(
+                    "output_path_parent_wrong_type",
+                    availability_state="wrong_type",
+                    observed_object_type=observation.object_type,
+                    resolved_path_identity=dir_path,
+                ),
                 recommendation_key="recommendation.create_directory",
             )
         ])

@@ -12,24 +12,50 @@ from ..core.path_results import FilesystemState, PathResolutionStatus
 from ..core.read_only import CheckContext, mark_check, read_only_check
 from ..core.result import CheckOutcome, DiagnosticFinding
 from ..core.severity import Severity
+from ..core.traceability import make_evidence, make_source_context
 from .path_semantics import inspect_path, resolve_path
 
 
 def _source_context_for_resources(resources):
+    resources = tuple(resources)
     references = [
         reference
         for resource in resources
         for reference in getattr(resource, "references", ())
     ]
     modules = sorted({reference.module for reference in references})
+    # Preserve compositor ownership as the primary origin when present;
+    # ``modules`` and ``references`` retain every additional source.
     source_module = (
         "compositor" if "compositor" in modules
-        else (modules[0] if len(modules) == 1 else "multiple")
+        else (modules[0] if modules else "unknown")
     )
-    return {
-        "module": source_module,
-        "modules": modules,
-        "references": [
+    names = sorted({
+        getattr(resource, "name", "<unnamed resource>")
+        for resource in resources
+    })
+    kinds = {resource.kind.value for resource in resources}
+    property_paths = {
+        "image": "Image.filepath",
+        "image_tile": "Image.tiles",
+        "image_sequence": "Image.filepath_from_user",
+        "movie": "MovieClip.filepath",
+        "sound": "Sound.filepath",
+        "font": "VectorFont.filepath",
+        "library": "Library.filepath",
+        "cache": "CacheFile.filepath",
+        "volume": "Volume.filepath",
+    }
+    property_path_values = sorted({property_paths[kind] for kind in kinds if kind in property_paths})
+    property_path = property_path_values[0] if len(property_path_values) == 1 else None
+
+    return make_source_context(
+        module=source_module,
+        modules=modules,
+        owner_type="external_resource_group",
+        owner_name=names[0] if len(names) == 1 else None,
+        property_path=property_path,
+        references=(
             {
                 "module": reference.module,
                 "owner_type": reference.owner_type,
@@ -39,8 +65,8 @@ def _source_context_for_resources(resources):
                 "resource_detail": getattr(reference, "resource_detail", None),
             }
             for reference in references
-        ],
-    }
+        ),
+    )
 
 
 def _resolution_reason(resolution) -> str:
@@ -177,16 +203,18 @@ def _resource_availability(
                 datablock=names[0] if names else None,
                 file_path=entry["path"],
                 source_context=source_context,
-                evidence={
-                    "availability_state": "missing",
-                    "resource_names": names,
+                target_dependency=True,
+                evidence=make_evidence(
+                    "external_resource_missing",
+                    availability_state="missing",
+                    resource_names=names,
                     **({"image_datablocks": names}
                        if all(resource.kind.value in {"image", "image_tile"}
                               for resource in group) else {}),
-                    "resource_kinds": sorted({resource.kind.value for resource in group}),
-                    "reference_count": len(source_context["references"]),
-                    "resolved_path_identity": entry["resolved_path"],
-                },
+                    resource_kinds=sorted({resource.kind.value for resource in group}),
+                    reference_count=len(source_context["references"]),
+                    resolved_path_identity=entry["resolved_path"],
+                ),
                 recommendation_key="recommendation.restore_resource",
             )
         )
@@ -211,12 +239,14 @@ def _resource_availability(
                 datablock=names[0] if names else None,
                 file_path=entry["path"],
                 source_context=source_context,
-                evidence={
-                    "availability_state": "wrong_type",
-                    "observed_object_type": entry["object_type"],
-                    "resource_names": names,
-                    "resolved_path_identity": entry["resolved_path"],
-                },
+                target_dependency=True,
+                evidence=make_evidence(
+                    "external_resource_wrong_object_type",
+                    availability_state="wrong_type",
+                    observed_object_type=entry["object_type"],
+                    resource_names=names,
+                    resolved_path_identity=entry["resolved_path"],
+                ),
                 recommendation_key="recommendation.restore_resource",
             )
         )
@@ -240,17 +270,19 @@ def _resource_availability(
                 datablock=getattr(resource, "name", None),
                 file_path=raw_path,
                 source_context=source_context,
-                evidence={
-                    "availability_state": "unverifiable",
-                    "resource_kind": resource.kind.value,
-                    "unverifiable_reason": entry["reason"],
-                    "path_resolution_status": entry.get("path_resolution_status"),
-                    "path_resolution_reason": entry.get("path_resolution_reason"),
-                    "filesystem_state": entry.get("filesystem_state"),
-                    "filesystem_reason": entry.get("filesystem_reason"),
-                    "filesystem_error_code": entry.get("filesystem_error_code"),
-                    "resolved_path": entry.get("resolved_path"),
-                },
+                target_dependency=True,
+                evidence=make_evidence(
+                    "external_resource_availability_unverifiable",
+                    availability_state="unverifiable",
+                    resource_kind=resource.kind.value,
+                    unverifiable_reason=entry["reason"],
+                    path_resolution_status=entry.get("path_resolution_status"),
+                    path_resolution_reason=entry.get("path_resolution_reason"),
+                    filesystem_state=entry.get("filesystem_state"),
+                    filesystem_reason=entry.get("filesystem_reason"),
+                    filesystem_error_code=entry.get("filesystem_error_code"),
+                    resolved_path=entry.get("resolved_path"),
+                ),
                 recommendation_key="recommendation.verify_resource_path",
             )
         )
@@ -329,7 +361,16 @@ def check_packed_images(ctx: CheckContext) -> CheckOutcome:
                 message_args={"count": count},
                 default_severity=Severity.INFORMATION,
                 confidence=Confidence.HIGH,
-                evidence={"packed_count": count},
+                source_context=make_source_context(
+                    module="external_dependencies",
+                    owner_type="packed_resource_inventory",
+                    owner_name=None,
+                    property_path="Image.packed_files",
+                ),
+                evidence=make_evidence(
+                    "packed_resource_count_observed",
+                    packed_count=count,
+                ),
             )
         ])
     return CheckOutcome.passed()

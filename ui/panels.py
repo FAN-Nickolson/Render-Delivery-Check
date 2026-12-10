@@ -114,6 +114,14 @@ class RDC_PT_main_panel(Panel):
                 sub.label(text=finding.message)
                 if finding.recommendation:
                     sub.label(text=f"Recommendation: {finding.recommendation}")
+                if finding.evidence_lines or finding.source_lines:
+                    trace_box = col.box()
+                    trace_box.label(text="Evidence & Source", icon='INFO')
+                    trace_col = trace_box.column(align=True)
+                    for line in finding.evidence_lines:
+                        trace_col.label(text=line)
+                    for line in finding.source_lines:
+                        trace_col.label(text=line)
 
             if not has_visible_findings:
                 box.label(text="No findings match the active filters.", icon='INFO')

@@ -4,13 +4,25 @@
 
 from __future__ import annotations
 
+import os
+
 from ..core import ids
 from ..core.confidence import Confidence
 from ..core.path_results import FilesystemState, PathResolutionStatus
 from ..core.read_only import CheckContext, mark_check, read_only_check
 from ..core.result import CheckOutcome, DiagnosticFinding
 from ..core.severity import Severity
+from ..core.traceability import make_evidence, make_source_context
 from .path_semantics import inspect_path, resolve_path
+
+
+def _project_source(filepath: str | None, property_path: str):
+    return make_source_context(
+        module="project",
+        owner_type="blend_file",
+        owner_name=os.path.basename(filepath) if filepath else None,
+        property_path=property_path,
+    )
 
 
 @read_only_check
@@ -27,7 +39,12 @@ def check_project_saved(ctx: CheckContext) -> CheckOutcome:
                 message_key="proj.saved.message",
                 default_severity=Severity.ERROR,
                 confidence=Confidence.HIGH,
-                evidence={"is_saved": False},
+                source_context=_project_source(None, "bpy.data.filepath"),
+                evidence=make_evidence(
+                    "project_not_saved",
+                    is_saved=False,
+                    filepath_available=False,
+                ),
             )
         ])
 
@@ -40,7 +57,12 @@ def check_project_saved(ctx: CheckContext) -> CheckOutcome:
                 default_severity=Severity.WARNING,
                 confidence=Confidence.HIGH,
                 file_path=filepath,
-                evidence={"is_saved": True, "is_dirty": True},
+                source_context=_project_source(filepath, "bpy.data.is_dirty"),
+                evidence=make_evidence(
+                    "project_has_unsaved_changes",
+                    is_saved=True,
+                    is_dirty=True,
+                ),
                 recommendation_key="recommendation.save_project",
             )
         ])
@@ -68,7 +90,12 @@ def check_project_filepath(ctx: CheckContext) -> CheckOutcome:
                 default_severity=Severity.INFORMATION,
                 confidence=Confidence.HIGH,
                 file_path=filepath,
-                evidence={"is_absolute": True},
+                source_context=_project_source(filepath, "bpy.data.filepath"),
+                evidence=make_evidence(
+                    "absolute_project_path",
+                    is_absolute=True,
+                    path_style="native_absolute",
+                ),
                 recommendation_key="recommendation.use_relative",
             )
         ])
@@ -85,7 +112,8 @@ def _project_path_unverifiable(filepath: str, reason: str, evidence: dict) -> Ch
         default_severity=Severity.WARNING,
         confidence=Confidence.LOW,
         file_path=filepath,
-        evidence={"availability_state": "unverifiable", **evidence},
+        source_context=_project_source(filepath, "bpy.data.filepath"),
+        evidence=make_evidence("saved_project_path_unverifiable", **evidence),
         recommendation_key="recommendation.verify_resource_path",
     )
     return CheckOutcome.unverifiable([finding])
@@ -105,6 +133,7 @@ def check_saved_project_path(ctx: CheckContext) -> CheckOutcome:
             filepath,
             resolution.reason or resolution.status.value,
             {
+                "availability_state": "unverifiable",
                 "path_resolution_status": resolution.status.value,
                 "path_resolution_reason": resolution.reason,
             },
@@ -121,11 +150,14 @@ def check_saved_project_path(ctx: CheckContext) -> CheckOutcome:
                 default_severity=Severity.ERROR,
                 confidence=Confidence.HIGH,
                 file_path=filepath,
-                evidence={
-                    "availability_state": "missing",
-                    "filesystem_reason": observation.reason,
-                    "filesystem_error_code": observation.error_code,
-                },
+                source_context=_project_source(filepath, "bpy.data.filepath"),
+                evidence=make_evidence(
+                    "saved_project_file_missing",
+                    availability_state="missing",
+                    filesystem_reason=observation.reason,
+                    filesystem_error_code=observation.error_code,
+                    resolved_path_identity=resolution.resolved_path,
+                ),
                 recommendation_key="recommendation.restore_resource",
             )
         ])
@@ -143,6 +175,8 @@ def check_saved_project_path(ctx: CheckContext) -> CheckOutcome:
                 "filesystem_state": observation.state.value,
                 "filesystem_reason": observation.reason,
                 "filesystem_error_code": observation.error_code,
+                "path_resolution_status": resolution.status.value,
+                "resolved_path_identity": resolution.resolved_path,
             },
         )
 
@@ -156,10 +190,13 @@ def check_saved_project_path(ctx: CheckContext) -> CheckOutcome:
                 default_severity=Severity.ERROR,
                 confidence=Confidence.HIGH,
                 file_path=filepath,
-                evidence={
-                    "availability_state": "wrong_type",
-                    "observed_object_type": observation.object_type,
-                },
+                source_context=_project_source(filepath, "bpy.data.filepath"),
+                evidence=make_evidence(
+                    "saved_project_path_wrong_type",
+                    availability_state="wrong_type",
+                    observed_object_type=observation.object_type,
+                    resolved_path_identity=resolution.resolved_path,
+                ),
                 recommendation_key="recommendation.restore_resource",
             )
         ])

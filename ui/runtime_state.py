@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import re
+from collections.abc import Mapping
 from typing import Callable
 
 
@@ -21,6 +22,8 @@ class RuntimeFinding:
     message: str
     recommendation: str
     confidence: str
+    evidence_lines: tuple[str, ...] = ()
+    source_lines: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +49,77 @@ def _safe_execution_error(value: str | None) -> str:
     if len(text) > 280:
         text = text[:279] + "…"
     return text
+
+
+def _compact_value(value, *, limit: int = 120) -> str:
+    if isinstance(value, Mapping):
+        text = ", ".join(f"{key}={_compact_value(item, limit=60)}" for key, item in value.items())
+    elif isinstance(value, (tuple, list)):
+        text = ", ".join(_compact_value(item, limit=60) for item in value)
+    else:
+        text = str(value)
+    if len(text) > limit:
+        return text[: limit - 1] + "…"
+    return text
+
+
+def _finding_evidence_lines(finding) -> tuple[str, ...]:
+    evidence = finding.evidence
+    lines = []
+    observation = evidence.get("observation")
+    if observation:
+        lines.append(f"Observation: {observation}")
+    for key, value in evidence.items():
+        if key in {"schema_version", "observation"}:
+            continue
+        # Evidence retains normalized identities for export; the panel does not
+        # repeat raw absolute paths beyond the finding's existing message.
+        if key.lower() in {"path", "file_path", "resolved_path", "resolved_path_identity"}:
+            display = "[path evidence retained]"
+        else:
+            display = _compact_value(value)
+        lines.append(f"{key}: {display}")
+        if len(lines) >= 6:
+            remaining = len(evidence) - (len(lines) - 1)
+            if remaining > 0:
+                lines.append(f"… {remaining} additional evidence field(s)")
+            break
+    return tuple(lines)
+
+
+def _finding_source_lines(finding) -> tuple[str, ...]:
+    context = finding.source_context
+    lines = []
+    module = context.get("module", "unknown")
+    owner_type = context.get("owner_type", "unknown")
+    owner_name = context.get("owner_name")
+    owner = f"{owner_type}: {owner_name}" if owner_name else owner_type
+    lines.append(f"Source: {module} / {owner}")
+    source_modules = tuple(context.get("modules", ()))
+    if len(source_modules) > 1:
+        lines.append(f"Source modules: {', '.join(source_modules)}")
+    property_path = context.get("property_path")
+    if property_path:
+        lines.append(f"Property: {property_path}")
+    references = context.get("references", ())
+    for reference in references[:4]:
+        ref_module = reference.get("module", "unknown")
+        ref_owner_type = reference.get("owner_type", "owner")
+        ref_owner_name = reference.get("owner_name", "")
+        detail = f"{ref_module}: {ref_owner_type} {ref_owner_name}".strip()
+        object_name = reference.get("object_name")
+        node_name = reference.get("node_name")
+        if object_name:
+            detail += f" (object: {object_name})"
+        if node_name:
+            detail += f" (node: {node_name})"
+        lines.append(detail)
+        resource_detail = reference.get("resource_detail")
+        if resource_detail:
+            lines.append(f"Reference detail: {_compact_value(resource_detail)}")
+    if len(references) > 4:
+        lines.append(f"… {len(references) - 4} additional source reference(s)")
+    return tuple(lines)
 
 
 def finding_is_visible(
@@ -139,6 +213,8 @@ class RuntimeAuditState:
                             if recommendation_key else ""
                         ),
                         confidence=finding.confidence.value.upper(),
+                        evidence_lines=_finding_evidence_lines(finding),
+                        source_lines=_finding_source_lines(finding),
                     )
                 )
         self.executions = tuple(executions)
