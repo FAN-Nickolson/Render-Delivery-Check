@@ -43,7 +43,13 @@ from ..checks.external_dependencies import (
     check_movie_clip_availability,
     check_image_sequence_availability,
 )
-from ..checks.environment import check_blender_version, check_local_render_engine_availability
+from ..checks.environment import (
+    check_blender_version,
+    check_local_render_engine_availability,
+    check_ocio_configuration,
+    check_platform_context,
+    check_color_management_settings_context,
+)
 
 from ..core.ids import (
     RDC_PROJ_001, RDC_PROJ_002, RDC_PROJ_003, RDC_PROJ_004,
@@ -53,7 +59,7 @@ from ..core.ids import (
     RDC_SCENE_004, RDC_SCENE_005, RDC_SCENE_006, RDC_SCENE_007,
     RDC_COMP_001, RDC_COMP_002, RDC_COMP_003,
     RDC_EXT_001, RDC_EXT_002, RDC_EXT_003, RDC_EXT_004, RDC_EXT_005, RDC_EXT_010,
-    RDC_ENV_001, RDC_ENV_002,
+    RDC_ENV_001, RDC_ENV_002, RDC_ENV_003, RDC_ENV_004, RDC_ENV_005,
 )
 
 
@@ -89,4 +95,7 @@ def get_registry() -> Mapping[str, Callable]:
         RDC_EXT_010: check_image_sequence_availability,
         RDC_ENV_001: check_blender_version,
         RDC_ENV_002: check_local_render_engine_availability,
+        RDC_ENV_003: check_ocio_configuration,
+        RDC_ENV_004: check_platform_context,
+        RDC_ENV_005: check_color_management_settings_context,
     }

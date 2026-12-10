@@ -3,9 +3,24 @@
 """Narrow read-only accessors for Blender data."""
 
 from __future__ import annotations
+
+import math
+import os
+import platform as platform_module
+
 import bpy  # type: ignore
-from typing import Optional, Tuple, Any, cast
+from typing import Optional, Tuple, Any, cast, Mapping
 from ..core.read_only import ResourceId, ResourceKind, ResourceReference
+
+
+def _is_finite_number(value) -> bool:
+    """Validate Blender numeric settings without propagating float overflow."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (OverflowError, TypeError, ValueError):
+        return False
 
 
 class BlenderInspector:
@@ -76,6 +91,189 @@ class BlenderInspector:
             return None
         normalized = tuple(sorted(set(values)))
         return normalized or None
+
+    @staticmethod
+    def _decode_runtime_string(value):
+        if isinstance(value, bytes):
+            try:
+                return value.decode("utf-8", errors="replace")
+            except Exception:
+                return None
+        return value if isinstance(value, str) else None
+
+    @staticmethod
+    def _safe_runtime_attr(owner, name):
+        """Read an optional Blender API attribute without leaking RNA errors."""
+        if owner is None:
+            return None
+        try:
+            return getattr(owner, name, None)
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _enum_identifiers(owner, property_name):
+        """Return publicly exposed RNA enum identifiers, or None if unavailable."""
+        try:
+            rna = getattr(owner, "bl_rna", None)
+            properties = getattr(rna, "properties", None)
+            prop = properties.get(property_name) if properties is not None else None
+            if prop is None:
+                return None
+            enum_items = getattr(prop, "enum_items", None)
+            if enum_items is None:
+                enum_items = getattr(prop, "enum_items_static", None)
+            if enum_items is None:
+                return None
+            identifiers = tuple(
+                identifier
+                for identifier in (getattr(item, "identifier", None) for item in enum_items)
+                if isinstance(identifier, str) and identifier
+            )
+            return identifiers or None
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+            return None
+
+    def ocio_configuration_context(self) -> Optional[Mapping[str, Any]]:
+        """Inspect documented OCIO override variables and locally exposed build info.
+
+        Environment variables are reported as override candidates only. They do
+        not prove that Blender loaded the referenced configuration. Newer
+        public Blender APIs may expose the loaded source/path; older versions
+        remain explicitly unobservable rather than guessed.
+        """
+        configured = []
+        try:
+            for variable in ("BLENDER_OCIO", "OCIO"):
+                value = os.environ.get(variable)
+                if isinstance(value, str) and value.strip():
+                    configured.append((variable, value.strip()))
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return None
+
+        selected = configured[0] if configured else (None, None)
+        app = self._safe_runtime_attr(bpy, "app")
+        ocio = self._safe_runtime_attr(app, "ocio")
+        supported = self._safe_runtime_attr(ocio, "supported")
+        version = self._decode_runtime_string(
+            self._safe_runtime_attr(ocio, "version_string")
+        )
+        if not isinstance(supported, bool):
+            supported = None
+
+        data = self._safe_runtime_attr(bpy, "data")
+        loaded_colorspace = self._safe_runtime_attr(data, "colorspace")
+        loaded_source = self._decode_runtime_string(
+            self._safe_runtime_attr(loaded_colorspace, "ocio_config_source")
+        )
+        loaded_path = self._decode_runtime_string(
+            self._safe_runtime_attr(loaded_colorspace, "ocio_config_path")
+        )
+        loaded_failed = self._safe_runtime_attr(
+            loaded_colorspace, "is_failed_opencolorio_config"
+        )
+        loaded_missing = self._safe_runtime_attr(
+            loaded_colorspace, "is_missing_opencolorio_config"
+        )
+        if not isinstance(loaded_failed, bool):
+            loaded_failed = None
+        if not isinstance(loaded_missing, bool):
+            loaded_missing = None
+
+        return {
+            "override_variable": selected[0],
+            "override_path": selected[1],
+            "configured_variables": tuple(name for name, _ in configured),
+            "ocio_library_supported": supported,
+            "ocio_library_version": version,
+            "loaded_config_source": loaded_source,
+            "loaded_config_path": loaded_path,
+            "loaded_config_failed": loaded_failed,
+            "loaded_config_missing_identifiers": loaded_missing,
+            "active_configuration_source_exposed": bool(loaded_source),
+        }
+
+    def platform_context(self) -> Optional[Mapping[str, Any]]:
+        """Report local OS/build context without inferring target compatibility."""
+        try:
+            app = self._safe_runtime_attr(bpy, "app")
+            build_platform = self._decode_runtime_string(
+                self._safe_runtime_attr(app, "build_platform")
+            )
+            operating_system = platform_module.system()
+            os_release = platform_module.release()
+            architecture = platform_module.machine()
+
+            def non_empty_string(value):
+                return value.strip() if isinstance(value, str) and value.strip() else None
+
+            return {
+                "operating_system": non_empty_string(operating_system),
+                "os_release": non_empty_string(os_release),
+                "machine_architecture": non_empty_string(architecture),
+                "blender_build_platform": non_empty_string(build_platform),
+                "target_platform_availability": "not_assessed",
+            }
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return None
+
+    def color_management_settings_context(self) -> Optional[Mapping[str, Any]]:
+        """Read configured display/view settings and locally exposed enum membership."""
+        if self._scene is None:
+            return None
+        try:
+            display_settings = getattr(self._scene, "display_settings", None)
+            view_settings = getattr(self._scene, "view_settings", None)
+            if display_settings is None or view_settings is None:
+                return None
+
+            display_device = getattr(display_settings, "display_device", None)
+            view_transform = getattr(view_settings, "view_transform", None)
+            look = getattr(view_settings, "look", None)
+            exposure = getattr(view_settings, "exposure", None)
+            gamma = getattr(view_settings, "gamma", None)
+            use_curve_mapping = getattr(view_settings, "use_curve_mapping", None)
+
+            def recognized(owner, prop_name, value):
+                identifiers = self._enum_identifiers(owner, prop_name)
+                if identifiers is None or not isinstance(value, str):
+                    return None, None
+                return value in identifiers, len(identifiers)
+
+            display_recognized, display_enum_count = recognized(
+                display_settings, "display_device", display_device
+            )
+            view_recognized, view_enum_count = recognized(
+                view_settings, "view_transform", view_transform
+            )
+            look_recognized, look_enum_count = recognized(
+                view_settings, "look", look
+            )
+
+            if not _is_finite_number(exposure):
+                exposure = None
+            if not _is_finite_number(gamma):
+                gamma = None
+            if not isinstance(use_curve_mapping, bool):
+                use_curve_mapping = None
+
+            return {
+                "display_device": display_device if isinstance(display_device, str) else None,
+                "display_device_recognized": display_recognized,
+                "display_device_enum_count": display_enum_count,
+                "view_transform": view_transform if isinstance(view_transform, str) else None,
+                "view_transform_recognized": view_recognized,
+                "view_transform_enum_count": view_enum_count,
+                "look": look if isinstance(look, str) else None,
+                "look_recognized": look_recognized,
+                "look_enum_count": look_enum_count,
+                "exposure": float(exposure) if exposure is not None else None,
+                "gamma": float(gamma) if gamma is not None else None,
+                "use_curve_mapping": use_curve_mapping,
+                "target_color_management_availability": "not_assessed",
+            }
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+            return None
 
     def output_format_settings(self):
         """Read core render output format settings exposed by ImageFormatSettings."""

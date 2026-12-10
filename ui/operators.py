@@ -13,6 +13,7 @@ from ..core.policy import ProfilePolicyEngine, get_policy_context
 from ..core.read_only import AuditContext
 from ..core.i18n import t
 from ..core.ids import ModuleName, module_for_check_id
+from ..core.version import PRODUCT_VERSION
 
 from ..inspection.blender_data import BlenderInspector
 from ..inspection.filesystem import FilesystemInspector
@@ -47,7 +48,7 @@ class RDC_OT_run_audit(Operator):
         audit_ctx = AuditContext(
             audit_id=f"audit-{datetime.now().timestamp()}",
             started_at=datetime.now(timezone.utc),
-            product_version="1.0.9",
+            product_version=PRODUCT_VERSION,
             blender_version=blender_inst.blender_version(),
             blender=blender_inst,
             filesystem=filesystem_inst,

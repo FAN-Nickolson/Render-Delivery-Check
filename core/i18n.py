@@ -56,6 +56,63 @@ MESSAGES_EN: dict[str, str] = {
     "env.engine.unverifiable.message": (
         "The local render engine registry could not be inspected for '{engine}'."
     ),
+    "env.ocio.unverifiable.title": "OCIO configuration source unverifiable",
+    "env.ocio.not_exposed.message": (
+        "The active OCIO configuration source is not exposed by the supported public API. "
+        "No environment override was observed; this does not prove which fallback configuration is active."
+    ),
+    "env.ocio.override_present.title": "Local OCIO override candidate found",
+    "env.ocio.override_present.message": (
+        "The OCIO override configured through {variable} points to a locally accessible file. "
+        "The active configuration source and target-machine availability are not confirmed."
+    ),
+    "env.ocio.override_missing.title": "OCIO override candidate unavailable locally",
+    "env.ocio.override_missing.message": (
+        "The OCIO override configured through {variable} is not available as a regular local file ({state}). "
+        "Blender may fall back to another valid configuration; target availability is not assessed."
+    ),
+    "env.ocio.override_unverifiable.message": (
+        "The OCIO override configured through {variable} could not be verified locally ({state}). "
+        "The active configuration source and target availability remain unknown."
+    ),
+    "env.ocio.loaded_bundled.title": "Blender bundled OCIO configuration observed",
+    "env.ocio.loaded_bundled.message": (
+        "Blender reports its bundled OCIO configuration as the locally loaded source. "
+        "This does not establish target-machine availability or exclude other external color dependencies."
+    ),
+    "env.ocio.loaded_fallback.title": "OCIO fallback or configuration problem observed",
+    "env.ocio.loaded_fallback.message": (
+        "Blender reports OCIO source '{source}' or a configuration-loading problem. "
+        "Review the local color-management configuration; target availability is not assessed."
+    ),
+    "env.ocio.loaded_uri.title": "OCIO configuration URI observed",
+    "env.ocio.loaded_uri.message": (
+        "The OCIO source '{source}' reports an ocio:// configuration URI. "
+        "No local filesystem probe was performed and target-machine availability is not assessed."
+    ),
+    "env.platform.context.title": "Local platform context",
+    "env.platform.context.message": (
+        "Local operating system context: {platform}; Blender build platform: {build_platform}. "
+        "This is not a compatibility assessment of the delivery target."
+    ),
+    "env.platform.unverifiable.title": "Local platform context unverifiable",
+    "env.platform.unverifiable.message": (
+        "The local operating-system or Blender build platform context could not be inspected reliably."
+    ),
+    "env.color.context.title": "Color-management settings context",
+    "env.color.context.message": (
+        "Display device is {display_device}; view transform is {view_transform}; look is {look}; "
+        "exposure is {exposure}; gamma is {gamma}. Local enum recognition does not establish target availability."
+    ),
+    "env.color.unrecognized.title": "Color-management identifier not locally recognized",
+    "env.color.unrecognized.message": (
+        "The following configured color-management identifiers were not found in the locally exposed enum values: {unrecognized}. "
+        "Display device: {display_device}; view transform: {view_transform}; look: {look}."
+    ),
+    "env.color.unverifiable.title": "Color-management settings unverifiable",
+    "env.color.unverifiable.message": (
+        "The active scene's display device or view settings could not be inspected completely."
+    ),
 
     # -- render output ------------------------------------------------------
     "out.path.empty.title": "Output path configured",
@@ -279,6 +336,15 @@ MESSAGES_EN: dict[str, str] = {
     ),
     "recommendation.verify_render_engine": (
         "Check whether the required render engine is installed and registered in this Blender session."
+    ),
+    "recommendation.verify_ocio_config": (
+        "Verify the OCIO configuration override on this workstation and independently on the delivery target."
+    ),
+    "recommendation.compare_platform_context": (
+        "Compare the local platform context with the delivery target; this observation does not establish compatibility."
+    ),
+    "recommendation.review_color_management": (
+        "Review display device, view transform, and look settings on the delivery target."
     ),
 
     # -- internal ----------------------------------------------------------

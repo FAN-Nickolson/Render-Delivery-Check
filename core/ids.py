@@ -79,11 +79,17 @@ RDC_EXT_010 = "RDC-EXT-010"  # Image sequence availability
 RDC_ENV_001 = "RDC-ENV-001"  # Blender version/build
 RDC_ENV_002 = "RDC-ENV-002"  # Local render-engine availability
 
+# Additional 1.0 ENVIRONMENT checks.
+RDC_ENV_003 = "RDC-ENV-003"  # OCIO configuration context
+RDC_ENV_004 = "RDC-ENV-004"  # Local platform context
+RDC_ENV_005 = "RDC-ENV-005"  # Color-management settings context
+
 # Additional 1.0 checks implemented after MVP closure.
 ADDITIONAL_1_0_CHECK_IDS = frozenset({
     RDC_PROJ_003, RDC_EXT_005, RDC_EXT_010,
     RDC_OUT_005, RDC_OUT_006, RDC_OUT_007, RDC_OUT_008,
     RDC_SCENE_004, RDC_SCENE_005, RDC_SCENE_006, RDC_SCENE_007,
+    RDC_ENV_003, RDC_ENV_004, RDC_ENV_005,
 })
 
 # The MVP catalog is the mandatory first usable diagnostic core. Keep this

@@ -4,9 +4,9 @@
 
 Render Delivery Check audits `.blend` projects before they are sent to another workstation or render farm. It reports observable project, output, scene, compositor, dependency, and environment conditions. RDC does not modify the project or attempt repairs.
 
-## Current build: 1.0.10
+## Current build: 1.0.11
 
-The registry contains **30 checks**: all 19 MVP checks and 11 additional 1.0 checks. Wave A adds eight checks for Render Output and Scene & Camera. Eleven additional 1.0 checks remain, and nine 1.x checks remain deferred by the Revision 3 catalog.
+The registry contains **33 checks**: all 19 MVP checks and 14 additional 1.0 checks. Wave A added eight Render Output and Scene & Camera checks. Wave B adds three Environment checks. Eight additional 1.0 checks remain, and nine 1.x checks remain deferred by the Revision 3 catalog.
 
 ### Read-only design
 
@@ -30,7 +30,7 @@ Checks produce evidence and default severity without receiving profile context. 
 - **Scene & Camera (`SCENE`):** active scene, active camera, camera object/data/direct render visibility, configured render engine, frame start/end range, view-layer inventory, and basic resolution sanity.
 - **Compositor (`COMP`):** enabled state, version-specific node-tree availability, and Composite output presence.
 - **External Dependencies (`EXT`):** active-scene image files/UDIM tiles, linked libraries, packed image state, bounded resource usage classification, MovieClip/movie availability, and current-frame Image Sequence availability.
-- **Environment (`ENV`):** saved-file Blender version/build and conservatively observable local render-engine availability.
+- **Environment (`ENV`):** saved-file Blender version/build, conservatively observable local render-engine availability, OCIO configuration context, local platform context, and color-management settings context.
 
 ## Wave A semantics
 
@@ -41,6 +41,13 @@ Checks produce evidence and default severity without receiving profile context. 
 - `RDC-SCENE-004` reports the configured engine only; it does not claim local or target-machine support.
 - `RDC-SCENE-006` inspects view-layer inventory. Malformed/unreadable inventory is `UNVERIFIABLE`.
 - `RDC-SCENE-007` checks non-positive resolution dimensions/percentage and does not invent an upper limit.
+
+## Wave B semantics
+
+- `RDC-ENV-003` inspects only the documented `BLENDER_OCIO` and `OCIO` override variables and locally exposed OCIO configuration metadata. Environment variables are treated as override candidates unless Blender exposes the loaded configuration source. The code does not persist raw OCIO paths in findings. A locally present path does not prove target availability.
+- Blender documents `BLENDER_OCIO` as the Blender-specific override and `OCIO` as the shared OpenColorIO override. If the active configuration source is not exposed by the running Blender API, RDC reports the source as `UNVERIFIABLE` rather than assuming the bundled configuration. On Blender versions exposing `bpy.data.colorspace` load metadata, RDC may report the locally loaded source and load/fallback status.
+- `RDC-ENV-004` reports local OS, release, machine architecture, and Blender build platform where exposed. It does not collect hostname/user identity or infer target-worker compatibility.
+- `RDC-ENV-005` reports configured display device, view transform, look, exposure, gamma, and optional curve-mapping state. Enum recognition uses only the current Blender process's public RNA enum metadata. Missing introspection is unknown/`UNVERIFIABLE`, not an unrecognized identifier. Local recognition does not prove target compatibility.
 
 ## Installation
 
@@ -57,11 +64,11 @@ The extension uses only Blender's Python API and the Python standard library. Ru
 python -m unittest discover -s tests -v
 ```
 
-For the installed Blender runtime check, run `tools/blender_p1_8_feature_wave_a_smoke_test.py` as the first command in the Python Console after reopening a saved, clean `.blend` file. See `INSTALL_AND_TEST_1.0.10.md`.
+For the installed Blender runtime check, run `tools/blender_p1_9_environment_wave_b_smoke_test.py` as the first command in the Python Console after reopening a saved, clean `.blend` file. See `INSTALL_AND_TEST_1.0.11.md`.
 
 ## Compatibility
 
-Target versions are Blender 4.5 LTS, 5.2 LTS, and 5.3. The preceding 1.0.9 build was tested by the user on Blender 5.2.3 LTS. The eight Wave A checks in 1.0.10 have passed automated tests but are pending user-side Blender runtime testing. Blender 4.5 LTS and 5.3 remain unverified for this build. Compatibility must not be claimed until the current build passes runtime testing on each target version.
+Target versions are Blender 4.5 LTS, 5.2 LTS, and 5.3. The user has verified the previous 1.0.10 Wave A build in Blender 5.2.3 LTS. The 1.0.11 Environment Wave B checks require the supplied runtime smoke test before being marked runtime-verified. Blender 4.5 LTS and Blender 5.3 remain unverified for this build. Compatibility must not be claimed until the current build passes runtime testing on each target version.
 
 ## License
 
