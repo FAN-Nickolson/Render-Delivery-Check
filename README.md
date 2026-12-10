@@ -127,3 +127,21 @@ resource availability path used by `RDC-EXT-001`, `RDC-EXT-005`, and
 ### Windows network path classification (1.0.6)
 
 Ambiguous network/share/device failures are reported as `UNVERIFIABLE`, not as confirmed missing resources. Explicit native Windows file-not-found (`winerror=2`) remains `MISSING`; explicit network access-denied codes remain `ACCESS_DENIED`. The native WinError is retained as the filesystem observation's `error_code`.
+
+
+## Strict Core validation (1.0.7)
+
+The 1.0.7 P1-5 increment makes Core result and context contracts reject
+malformed data at construction boundaries. Check IDs must use canonical
+`RDC-<MODULE>-NNN` syntax, and retired IDs remain rejected. Findings validate
+enums, strings, booleans, and recursively JSON-compatible mapping payloads.
+Check outcomes and executions enforce status/findings/error combinations. Audit
+scopes validate kind, module and IDs. Audit and report timestamps must be
+timezone-aware. Report summaries are derived from executions, immutable, and
+any explicitly supplied summary must match the actual executions rather than
+being silently overwritten. Policy contexts validate and freeze their tables.
+
+Run the standard-library regression suite with
+`python -m unittest discover -s tests -v`. The 1.0.7 Blender smoke test checks
+these contracts using Python-only objects and reports the clean-project dirty
+state; it does not create or alter Blender datablocks.

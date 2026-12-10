@@ -1,0 +1,28 @@
+{
+  "product_version": "1.0.7",
+  "increment": "P1-5 Core Validation",
+  "status": "AUTOMATED_PASS_BLENDER_RUNTIME_PENDING",
+  "unit_tests": {
+    "passed": 148,
+    "failed": 0,
+    "command": "python -m unittest discover -s tests -v"
+  },
+  "scope": {
+    "diagnostic_finding_validation": true,
+    "check_outcome_validation": true,
+    "check_execution_validation": true,
+    "audit_scope_validation": true,
+    "audit_report_validation": true,
+    "aware_timestamp_validation": true,
+    "summary_consistency_and_immutability": true,
+    "audit_context_validation": true,
+    "profile_policy_context_validation": true,
+    "canonical_check_id_validation": true,
+    "runner_boundary_validation": true,
+    "resource_reference_validation": true,
+    "resource_id_validation": true
+  },
+  "blender_runtime_smoke_test": "tools/blender_p1_5_core_validation_smoke_test.py",
+  "blender_runtime_smoke_test_status": "NOT_RUN_IN_THIS_BUILD_ENVIRONMENT",
+  "blender_versions_confirmed_for_this_increment": []
+}

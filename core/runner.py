@@ -78,6 +78,10 @@ class AuditRunner:
         audit_context: AuditContext,
         policy_context: ProfilePolicyContext,
     ) -> AuditReport:
+        if not isinstance(audit_context, AuditContext):
+            raise TypeError("audit_context must be AuditContext")
+        if not isinstance(policy_context, ProfilePolicyContext):
+            raise TypeError("policy_context must be ProfilePolicyContext")
         self._validate_scope(scope)
 
         check_context = CheckContext(
@@ -119,6 +123,10 @@ class AuditRunner:
         if not self._registry_ids:
             raise RegistryContractError("Registry is empty")
         for registry_key, check_fn in self._registry.items():
+            if not callable(check_fn):
+                raise RegistryContractError(
+                    f"Registered check {registry_key!r} is not callable"
+                )
             try:
                 module_for_check_id(registry_key)
             except ValueError as exc:
@@ -137,6 +145,8 @@ class AuditRunner:
                 )
 
     def _validate_scope(self, scope: AuditScope) -> None:
+        if not isinstance(scope, AuditScope):
+            raise TypeError("scope must be AuditScope")
         requested = tuple(scope.requested_check_ids)
         unknown = [
             cid for cid in requested

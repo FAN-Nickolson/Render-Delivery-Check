@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 from enum import Enum
+import re
 
 
 class ModuleName(str, Enum):
@@ -62,18 +63,23 @@ RDC_EXT_010 = "RDC-EXT-010"  # Image sequence availability
 RDC_ENV_001 = "RDC-ENV-001"  # Blender version
 
 
+_CHECK_ID_PATTERN = re.compile(
+    r"^RDC-(PROJ|OUT|SCENE|COMP|EXT|ENV)-[0-9]{3}$"
+)
+
+
 def module_for_check_id(check_id: str) -> ModuleName:
+    if not isinstance(check_id, str):
+        raise TypeError("check_id must be a string")
     if check_id in TOMBSTONED_CHECK_IDS:
         raise ValueError(f"Tombstoned check_id cannot be used: {check_id!r}")
+    if not _CHECK_ID_PATTERN.fullmatch(check_id):
+        raise ValueError(f"Malformed or non-canonical check_id: {check_id!r}")
 
-    parts = check_id.split("-")
-    if len(parts) < 3 or parts[0] != "RDC":
-        raise ValueError(f"Malformed check_id: {check_id!r}")
-
-    prefix = f"{parts[0]}-{parts[1]}"
-
+    prefix = "-".join(check_id.split("-")[:2])
     try:
         return PREFIX_TO_MODULE[prefix]
     except KeyError as exc:
-        msg = f"Unknown module prefix in check_id: {check_id!r}"
-        raise ValueError(msg) from exc
+        raise ValueError(
+            f"Unknown module prefix in check_id: {check_id!r}"
+        ) from exc

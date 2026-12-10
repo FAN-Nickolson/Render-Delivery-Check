@@ -5,6 +5,7 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
+from types import MappingProxyType
 from enum import Enum
 from typing import Any, Callable, Mapping, Optional, Protocol, Tuple
 
@@ -47,6 +48,12 @@ class ResourceReference:
             value = getattr(self, field_name)
             if not isinstance(value, str) or not value:
                 raise TypeError(f"ResourceReference.{field_name} must be a non-empty string")
+        # This is source provenance, not the diagnostic module derived from
+        # a check_id. Keep the deliberately small set of supported contexts.
+        if self.module not in {"scene", "compositor"}:
+            raise ValueError(
+                "ResourceReference.module must be 'scene' or 'compositor'"
+            )
         for field_name in ("node_name", "object_name", "resource_detail"):
             value = getattr(self, field_name)
             if value is not None and not isinstance(value, str):
@@ -64,8 +71,12 @@ class ResourceId:
     def __post_init__(self) -> None:
         if not isinstance(self.kind, ResourceKind):
             raise TypeError("ResourceId.kind must be ResourceKind")
-        if not isinstance(self.name, str) or not self.name:
+        if not isinstance(self.name, str) or not self.name.strip():
             raise TypeError("ResourceId.name must be a non-empty string")
+        for field_name in ("library", "file_path"):
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, str):
+                raise TypeError(f"ResourceId.{field_name} must be str or None")
         object.__setattr__(self, "references", tuple(self.references))
         for reference in self.references:
             if not isinstance(reference, ResourceReference):
@@ -130,6 +141,22 @@ class ResourceIndex(Protocol):
     def classify(self, resource: ResourceId) -> UsageClass: ...
 
 
+def _require_context_string(value: object, field_name: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise TypeError(f"{field_name} must be a non-empty string")
+
+
+def _require_aware_datetime(value: object, field_name: str) -> None:
+    if not isinstance(value, datetime):
+        raise TypeError(f"{field_name} must be datetime")
+    try:
+        aware = value.tzinfo is not None and value.utcoffset() is not None
+    except Exception:
+        aware = False
+    if not aware:
+        raise ValueError(f"{field_name} must be timezone-aware")
+
+
 @dataclass(frozen=True)
 class AuditContext:
     audit_id: str
@@ -141,6 +168,15 @@ class AuditContext:
     paths: PathResolver
     resources: ResourceIndex
 
+    def __post_init__(self) -> None:
+        _require_context_string(self.audit_id, "AuditContext.audit_id")
+        _require_aware_datetime(self.started_at, "AuditContext.started_at")
+        _require_context_string(self.product_version, "AuditContext.product_version")
+        _require_context_string(self.blender_version, "AuditContext.blender_version")
+        for field_name in ("blender", "filesystem", "paths", "resources"):
+            if getattr(self, field_name) is None:
+                raise TypeError(f"AuditContext.{field_name} must not be None")
+
 
 @dataclass(frozen=True)
 class CheckContext:
@@ -150,11 +186,49 @@ class CheckContext:
     paths: PathResolver
     resources: ResourceIndex
 
+    def __post_init__(self) -> None:
+        _require_context_string(self.audit_id, "CheckContext.audit_id")
+        for field_name in ("blender", "filesystem", "paths", "resources"):
+            if getattr(self, field_name) is None:
+                raise TypeError(f"CheckContext.{field_name} must not be None")
+
 
 @dataclass(frozen=True)
 class ProfilePolicyContext:
     profile_id: str
     policy_table: Mapping[str, Mapping[str, Any]]
+
+    def __post_init__(self) -> None:
+        _require_context_string(self.profile_id, "ProfilePolicyContext.profile_id")
+        if not isinstance(self.policy_table, Mapping):
+            raise TypeError("ProfilePolicyContext.policy_table must be a mapping")
+        from .ids import module_for_check_id
+        from .severity import Severity
+
+        frozen_profiles = {}
+        for profile_key, rules in self.policy_table.items():
+            _require_context_string(profile_key, "policy profile key")
+            if not isinstance(rules, Mapping):
+                raise TypeError("Each profile policy must be a mapping")
+            frozen_rules = {}
+            for check_id, rule in rules.items():
+                module_for_check_id(check_id)
+                if not isinstance(rule, Mapping):
+                    raise TypeError("Each check policy must be a mapping")
+                unknown = set(rule) - {"effective_severity", "recommendation_key"}
+                if unknown:
+                    raise ValueError(f"Unknown policy fields for {check_id}: {sorted(unknown)}")
+                severity = rule.get("effective_severity")
+                if severity is not None and not isinstance(severity, Severity):
+                    raise TypeError("effective_severity policy value must be Severity or None")
+                recommendation = rule.get("recommendation_key")
+                if recommendation is not None and (
+                    not isinstance(recommendation, str) or not recommendation.strip()
+                ):
+                    raise TypeError("recommendation_key must be a non-empty string or None")
+                frozen_rules[check_id] = MappingProxyType(dict(rule))
+            frozen_profiles[profile_key] = MappingProxyType(frozen_rules)
+        object.__setattr__(self, "policy_table", MappingProxyType(frozen_profiles))
 
 
 class ReadOnlyViolation(RuntimeError):

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.7 — P1-5 Core Validation
+
+- Enforced canonical check IDs (`RDC-<MODULE>-NNN`) and continued to reject retired/tombstoned IDs.
+- Added strict enum, string, boolean, optional-field, and JSON-compatible mapping validation to `DiagnosticFinding`.
+- Enforced state invariants and status enum validation in `CheckOutcome` and `CheckExecution`.
+- Added strict `AuditScope` kind/module/check-ID validation.
+- Required timezone-aware timestamps in `AuditContext` and `AuditReport`.
+- Added strict report metadata, execution list, and summary validation. A caller-supplied summary must match the actual checks; it is no longer silently replaced.
+- Made computed report summaries immutable.
+- Validated and froze `ProfilePolicyContext` policy tables; required valid check IDs and correct rule value types.
+- Added runner boundary validation for scope/context types and callable registry entries.
+- Added 60 regression tests covering Core model and runner contracts.
+
 ## 1.0.6 — P1-4 Path Resolution Semantics
 
 - Added explicit path-resolution outcomes: RESOLVED, EMPTY, UNRESOLVED_BASE, INVALID, and UNSUPPORTED_STYLE.
