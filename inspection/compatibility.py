@@ -42,23 +42,34 @@ def get_compositor_tree(scene):
     return getattr(scene, "node_tree", None)
 
 
-def compositor_is_enabled(scene) -> bool:
-    """Return whether a compositor tree will be used by the render pipeline.
+def compositor_rendering_enabled(scene) -> bool:
+    """Return whether the render pipeline's compositor stage is enabled.
 
-    In 4.5, both Use Nodes and the render post-processing switch must be on.
-    In 5.0+, the node group must be assigned and render compositing enabled;
-    ``scene.use_nodes`` is deprecated and always reads True.
+    Blender 4.5 additionally requires the legacy Use Nodes switch. Blender 5.x
+    removed that switch from the effective API; ``render.use_compositing`` is
+    the render-stage switch even when no compositor node group is assigned.
+    Tree availability is deliberately checked separately by COMP-002.
     """
     render = getattr(scene, "render", None)
     if render is None or not bool(getattr(render, "use_compositing", True)):
         return False
+    if hasattr(scene, "compositing_node_group"):
+        return True
+    return bool(getattr(scene, "use_nodes", False))
 
+
+def compositor_is_enabled(scene) -> bool:
+    """Return whether an assigned compositor graph participates in rendering.
+
+    In 4.5, both Use Nodes and the render post-processing switch must be on.
+    In 5.0+, a node group must be assigned and render compositing enabled;
+    ``scene.use_nodes`` is deprecated and always reads True.
+    """
+    if not compositor_rendering_enabled(scene):
+        return False
     if hasattr(scene, "compositing_node_group"):
         return getattr(scene, "compositing_node_group", None) is not None
-
-    return bool(getattr(scene, "use_nodes", False)) and (
-        getattr(scene, "node_tree", None) is not None
-    )
+    return getattr(scene, "node_tree", None) is not None
 
 
 def has_compositor_output(tree) -> bool:

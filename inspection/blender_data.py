@@ -435,7 +435,13 @@ class BlenderInspector:
         except (AttributeError, ReferenceError, RuntimeError, TypeError):
             return None
 
+    def compositor_rendering_enabled(self) -> bool:
+        """Return the render compositor-stage switch, independent of tree presence."""
+        from .compatibility import compositor_rendering_enabled
+        return compositor_rendering_enabled(self._scene)
+
     def compositor_enabled(self) -> bool:
+        """Return whether an assigned compositor graph is active for rendering."""
         from .compatibility import compositor_is_enabled
         return compositor_is_enabled(self._scene)
 

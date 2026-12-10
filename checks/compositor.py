@@ -23,7 +23,8 @@ def _compositor_owner(ctx: CheckContext):
 @mark_check(ids.RDC_COMP_001)
 def check_compositor_enabled(ctx: CheckContext) -> CheckOutcome:
     """COMP-001: Report whether compositing is enabled."""
-    enabled = ctx.blender.compositor_enabled()
+    enabled_getter = getattr(ctx.blender, "compositor_rendering_enabled", None)
+    enabled = bool(enabled_getter()) if callable(enabled_getter) else ctx.blender.compositor_enabled()
     if enabled:
         scene_name, tree_name = _compositor_owner(ctx)
         return CheckOutcome.with_findings([
@@ -60,7 +61,12 @@ def check_compositor_enabled(ctx: CheckContext) -> CheckOutcome:
 @mark_check(ids.RDC_COMP_002)
 def check_compositor_tree_availability(ctx: CheckContext) -> CheckOutcome:
     """COMP-002: Detect a missing compositor tree when compositing is enabled."""
-    if not ctx.blender.compositor_enabled():
+    enabled_getter = getattr(ctx.blender, "compositor_rendering_enabled", None)
+    render_stage_enabled = (
+        bool(enabled_getter()) if callable(enabled_getter)
+        else ctx.blender.compositor_enabled()
+    )
+    if not render_stage_enabled:
         return CheckOutcome.skipped()
 
     available_getter = getattr(ctx.blender, "compositor_tree_available", None)

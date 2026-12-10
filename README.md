@@ -4,9 +4,9 @@
 
 Render Delivery Check audits `.blend` projects before they are sent to another workstation or render farm. It reports observable project, output, scene, compositor, dependency, and environment conditions. RDC does not modify the project or attempt repairs.
 
-## Current build: 1.0.13
+## Current build: 1.0.14
 
-The Revision 3 catalog contains **50 checks**. Build 1.0.13 registers **41 checks**: all 19 MVP checks and all 22 additional 1.0 checks. The three Compositor Wave D checks (`RDC-COMP-004` through `RDC-COMP-006`) are now implemented and registered. Nine checks remain deferred to 1.x by the catalog.
+The Revision 3 catalog contains **50 checks**. Build 1.0.14 registers **41 checks**: all 19 MVP checks and all 22 additional 1.0 checks. The three Compositor Wave D checks (`RDC-COMP-004` through `RDC-COMP-006`) are now implemented and registered. Nine checks remain deferred to 1.x by the catalog.
 
 ## Read-only design
 
@@ -80,11 +80,11 @@ The extension uses Blender's Python API and the Python standard library. Run uni
 python -m unittest discover -s tests -v
 ```
 
-For the installed Blender runtime check, run `tools/blender_p1_12_compositor_wave_d_smoke_test.py` as the first command in the Python Console after reopening a saved, clean `.blend` file. See `INSTALL_AND_TEST_1.0.13.md`.
+For the installed Blender runtime check, run `tools/blender_p1_12_compositor_wave_d_smoke_test.py` as the first command in the Python Console after reopening a saved, clean `.blend` file. See `INSTALL_AND_TEST_1.0.14.md`.
 
 ## Compatibility
 
-Target versions are Blender 4.5 LTS, 5.2 LTS, and 5.3. Build 1.0.12 Wave C was runtime-verified by the user in Blender 5.2.3 LTS. Build 1.0.13 Wave D requires a new full-registry runtime smoke test. Blender 4.5 LTS and Blender 5.3 remain unverified for build 1.0.13. Compatibility must not be claimed until the current build passes runtime testing on each target version.
+Target versions are Blender 4.5 LTS, 5.2 LTS, and 5.3. Build 1.0.12 Wave C was runtime-verified by the user in Blender 5.2.3 LTS. Build 1.0.14 Wave D requires a new full-registry runtime smoke test. Blender 4.5 LTS and Blender 5.3 remain unverified for build 1.0.14. Compatibility must not be claimed until the current build passes runtime testing on each target version.
 
 ## License
 
