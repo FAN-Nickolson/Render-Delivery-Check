@@ -46,11 +46,19 @@ RDC_OUT_001 = "RDC-OUT-001"  # Output path configured
 RDC_OUT_002 = "RDC-OUT-002"  # Output path type (absolute/relative)
 RDC_OUT_003 = "RDC-OUT-003"  # Output directory availability
 RDC_OUT_004 = "RDC-OUT-004"  # Output format configuration
+RDC_OUT_005 = "RDC-OUT-005"  # Output path outside project root
+RDC_OUT_006 = "RDC-OUT-006"  # Output filename pattern
+RDC_OUT_007 = "RDC-OUT-007"  # Output frame sequencing settings
+RDC_OUT_008 = "RDC-OUT-008"  # Output extension consistency
 
 # --- MVP Checks: SCENE & CAMERA ---
 RDC_SCENE_001 = "RDC-SCENE-001"  # Active scene available
 RDC_SCENE_002 = "RDC-SCENE-002"  # Active scene render camera
 RDC_SCENE_003 = "RDC-SCENE-003"  # Camera object validity
+RDC_SCENE_004 = "RDC-SCENE-004"  # Scene render engine
+RDC_SCENE_005 = "RDC-SCENE-005"  # Scene frame range
+RDC_SCENE_006 = "RDC-SCENE-006"  # View layer availability
+RDC_SCENE_007 = "RDC-SCENE-007"  # Render resolution sanity
 
 # --- MVP Checks: COMPOSITOR ---
 RDC_COMP_001 = "RDC-COMP-001"  # Compositor enabled state
@@ -70,6 +78,13 @@ RDC_EXT_010 = "RDC-EXT-010"  # Image sequence availability
 # --- MVP Checks: ENVIRONMENT ---
 RDC_ENV_001 = "RDC-ENV-001"  # Blender version/build
 RDC_ENV_002 = "RDC-ENV-002"  # Local render-engine availability
+
+# Additional 1.0 checks implemented after MVP closure.
+ADDITIONAL_1_0_CHECK_IDS = frozenset({
+    RDC_PROJ_003, RDC_EXT_005, RDC_EXT_010,
+    RDC_OUT_005, RDC_OUT_006, RDC_OUT_007, RDC_OUT_008,
+    RDC_SCENE_004, RDC_SCENE_005, RDC_SCENE_006, RDC_SCENE_007,
+})
 
 # The MVP catalog is the mandatory first usable diagnostic core. Keep this
 # explicit so registry tests can detect omissions before release.

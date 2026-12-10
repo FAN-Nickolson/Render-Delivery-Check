@@ -230,3 +230,299 @@ def check_camera_validity(ctx: CheckContext) -> CheckOutcome:
         return CheckOutcome.with_findings(findings)
     return CheckOutcome.passed()
 
+
+
+
+def _scene_source(ctx: CheckContext, property_path: str):
+    scene_name_getter = getattr(ctx.blender, "active_scene_name", None)
+    scene_name = scene_name_getter() if callable(scene_name_getter) else None
+    return make_source_context(
+        module="scene",
+        owner_type="scene",
+        owner_name=scene_name,
+        property_path=property_path,
+    )
+
+
+@read_only_check
+@mark_check(ids.RDC_SCENE_004)
+def check_scene_render_engine(ctx: CheckContext) -> CheckOutcome:
+    """SCENE-004: Report the configured engine without inferring availability."""
+    getter = getattr(ctx.blender, "render_engine", None)
+    engine = getter() if callable(getter) else None
+    if not isinstance(engine, str) or not engine.strip():
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_004,
+            title_key="scene.engine.unverifiable.title",
+            message_key="scene.engine.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_scene_source(ctx, "Scene.render.engine"),
+            evidence=make_evidence(
+                "configured_render_engine_unverifiable",
+                configured_engine_available=False,
+                target_engine_availability="not_assessed",
+            ),
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    return CheckOutcome.with_findings([
+        DiagnosticFinding(
+            check_id=ids.RDC_SCENE_004,
+            title_key="scene.engine.configured.title",
+            message_key="scene.engine.configured.message",
+            message_args={"engine": engine},
+            default_severity=Severity.INFORMATION,
+            confidence=Confidence.HIGH,
+            source_context=_scene_source(ctx, "Scene.render.engine"),
+            evidence=make_evidence(
+                "configured_render_engine_observed",
+                configured_engine=engine,
+                local_engine_availability_checked_by="RDC-ENV-002",
+                target_engine_availability="not_assessed",
+            ),
+        )
+    ])
+
+
+@read_only_check
+@mark_check(ids.RDC_SCENE_005)
+def check_scene_frame_range(ctx: CheckContext) -> CheckOutcome:
+    """SCENE-005: Validate frame_start/frame_end only; OUT-007 owns frame_step."""
+    getter = getattr(ctx.blender, "scene_frame_bounds", None)
+    bounds = getter() if callable(getter) else None
+    if not isinstance(bounds, (tuple, list)) or len(bounds) != 2:
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_005,
+            title_key="scene.frame_range.unverifiable.title",
+            message_key="scene.frame_range.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_scene_source(ctx, "Scene.frame_start / Scene.frame_end"),
+            evidence=make_evidence(
+                "scene_frame_range_unverifiable",
+                frame_start_end_available=False,
+                frame_step_owned_by="RDC-OUT-007",
+            ),
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    start, end = bounds
+    if (
+        isinstance(start, bool) or not isinstance(start, int)
+        or isinstance(end, bool) or not isinstance(end, int)
+    ):
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_005,
+            title_key="scene.frame_range.unverifiable.title",
+            message_key="scene.frame_range.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_scene_source(ctx, "Scene.frame_start / Scene.frame_end"),
+            evidence=make_evidence(
+                "scene_frame_range_unverifiable",
+                values_have_expected_types=False,
+                frame_step_owned_by="RDC-OUT-007",
+            ),
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    if start > end:
+        return CheckOutcome.with_findings([
+            DiagnosticFinding(
+                check_id=ids.RDC_SCENE_005,
+                title_key="scene.frame_range.invalid.title",
+                message_key="scene.frame_range.invalid.message",
+                message_args={"frame_start": start, "frame_end": end},
+                default_severity=Severity.ERROR,
+                confidence=Confidence.HIGH,
+                source_context=_scene_source(ctx, "Scene.frame_start / Scene.frame_end"),
+                evidence=make_evidence(
+                    "scene_frame_range_inverted",
+                    frame_start=start,
+                    frame_end=end,
+                    invalid_order=True,
+                    frame_step_checked_by="RDC-OUT-007",
+                ),
+                recommendation_key="recommendation.review_frame_range",
+            )
+        ])
+
+    return CheckOutcome.with_findings([
+        DiagnosticFinding(
+            check_id=ids.RDC_SCENE_005,
+            title_key="scene.frame_range.valid.title",
+            message_key="scene.frame_range.valid.message",
+            message_args={"frame_start": start, "frame_end": end},
+            default_severity=Severity.INFORMATION,
+            confidence=Confidence.HIGH,
+            source_context=_scene_source(ctx, "Scene.frame_start / Scene.frame_end"),
+            evidence=make_evidence(
+                "scene_frame_range_observed",
+                frame_start=start,
+                frame_end=end,
+                ordered=True,
+                frame_step_checked_by="RDC-OUT-007",
+            ),
+        )
+    ])
+
+
+@read_only_check
+@mark_check(ids.RDC_SCENE_006)
+def check_view_layer_availability(ctx: CheckContext) -> CheckOutcome:
+    """SCENE-006: Check that the active scene exposes view-layer context."""
+    getter = getattr(ctx.blender, "view_layer_inventory", None)
+    layers = getter() if callable(getter) else None
+    if layers is None:
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_006,
+            title_key="scene.view_layers.unverifiable.title",
+            message_key="scene.view_layers.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_scene_source(ctx, "Scene.view_layers"),
+            evidence=make_evidence(
+                "view_layer_inventory_unverifiable",
+                inventory_available=False,
+            ),
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    if not isinstance(layers, (tuple, list)) or any(
+        not isinstance(name, str) or not name.strip()
+        for name in layers
+    ):
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_006,
+            title_key="scene.view_layers.unverifiable.title",
+            message_key="scene.view_layers.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_scene_source(ctx, "Scene.view_layers"),
+            evidence=make_evidence(
+                "view_layer_inventory_unverifiable",
+                inventory_available=True,
+                inventory_values_have_expected_types=False,
+            ),
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    names = tuple(layers)
+    if not names:
+        return CheckOutcome.with_findings([
+            DiagnosticFinding(
+                check_id=ids.RDC_SCENE_006,
+                title_key="scene.view_layers.missing.title",
+                message_key="scene.view_layers.missing.message",
+                default_severity=Severity.ERROR,
+                confidence=Confidence.HIGH,
+                source_context=_scene_source(ctx, "Scene.view_layers"),
+                evidence=make_evidence(
+                    "view_layer_inventory_empty",
+                    view_layer_count=0,
+                ),
+                recommendation_key="recommendation.review_view_layers",
+            )
+        ])
+
+    return CheckOutcome.with_findings([
+        DiagnosticFinding(
+            check_id=ids.RDC_SCENE_006,
+            title_key="scene.view_layers.available.title",
+            message_key="scene.view_layers.available.message",
+            message_args={"count": len(names)},
+            default_severity=Severity.INFORMATION,
+            confidence=Confidence.HIGH,
+            source_context=_scene_source(ctx, "Scene.view_layers"),
+            evidence=make_evidence(
+                "view_layer_inventory_observed",
+                view_layer_count=len(names),
+                view_layer_names=names,
+            ),
+        )
+    ])
+
+
+@read_only_check
+@mark_check(ids.RDC_SCENE_007)
+def check_render_resolution_sanity(ctx: CheckContext) -> CheckOutcome:
+    """SCENE-007: Check positive render resolution and scale percentage."""
+    getter = getattr(ctx.blender, "resolution", None)
+    values = getter() if callable(getter) else None
+    if not isinstance(values, (tuple, list)) or len(values) != 3:
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_007,
+            title_key="scene.resolution.unverifiable.title",
+            message_key="scene.resolution.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_scene_source(ctx, "Scene.render.resolution_x / resolution_y / resolution_percentage"),
+            evidence=make_evidence(
+                "render_resolution_unverifiable",
+                resolution_settings_available=False,
+            ),
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    x, y, percentage = values
+    if any(isinstance(value, bool) or not isinstance(value, int) for value in values):
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_007,
+            title_key="scene.resolution.unverifiable.title",
+            message_key="scene.resolution.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_scene_source(ctx, "Scene.render.resolution_x / resolution_y / resolution_percentage"),
+            evidence=make_evidence(
+                "render_resolution_unverifiable",
+                values_have_expected_types=False,
+            ),
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    invalid = []
+    if x <= 0:
+        invalid.append("resolution_x_not_positive")
+    if y <= 0:
+        invalid.append("resolution_y_not_positive")
+    if percentage <= 0:
+        invalid.append("resolution_percentage_not_positive")
+    if invalid:
+        return CheckOutcome.with_findings([
+            DiagnosticFinding(
+                check_id=ids.RDC_SCENE_007,
+                title_key="scene.resolution.invalid.title",
+                message_key="scene.resolution.invalid.message",
+                message_args={"reasons": ", ".join(invalid)},
+                default_severity=Severity.ERROR,
+                confidence=Confidence.HIGH,
+                source_context=_scene_source(ctx, "Scene.render.resolution_x / resolution_y / resolution_percentage"),
+                evidence=make_evidence(
+                    "render_resolution_invalid",
+                    resolution_x=x,
+                    resolution_y=y,
+                    resolution_percentage=percentage,
+                    invalid_reasons=invalid,
+                ),
+                recommendation_key="recommendation.review_render_resolution",
+            )
+        ])
+
+    return CheckOutcome.with_findings([
+        DiagnosticFinding(
+            check_id=ids.RDC_SCENE_007,
+            title_key="scene.resolution.valid.title",
+            message_key="scene.resolution.valid.message",
+            message_args={"resolution_x": x, "resolution_y": y, "percentage": percentage},
+            default_severity=Severity.INFORMATION,
+            confidence=Confidence.HIGH,
+            source_context=_scene_source(ctx, "Scene.render.resolution_x / resolution_y / resolution_percentage"),
+            evidence=make_evidence(
+                "render_resolution_observed",
+                resolution_x=x,
+                resolution_y=y,
+                resolution_percentage=percentage,
+            ),
+        )
+    ])

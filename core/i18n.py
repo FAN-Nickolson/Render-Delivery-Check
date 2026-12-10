@@ -86,8 +86,64 @@ MESSAGES_EN: dict[str, str] = {
     "out.format.unverifiable.message": (
         "The core output format settings could not be inspected reliably."
     ),
+    "out.path.outside.title": "Output directory outside project root",
+    "out.path.outside.message": (
+        "The resolved output directory is outside the saved project root. "
+        "This may require additional path setup on the delivery target."
+    ),
+    "out.path.outside.unverifiable.title": "Output location comparison unverifiable",
+    "out.path.outside.unverifiable.message": (
+        "The output directory could not be compared with the project root: {reason}"
+    ),
+    "out.filename.missing.title": "Output filename component missing",
+    "out.filename.missing.message": (
+        "The configured output path ends at a directory and does not include a filename component."
+    ),
+    "out.filename.pattern.title": "Output filename pattern",
+    "out.filename.pattern.message": "The configured output filename component is '{filename}'.",
+    "out.sequence.unverifiable.title": "Output frame-sequencing settings unverifiable",
+    "out.sequence.unverifiable.message": (
+        "The frame-sequencing settings could not be interpreted reliably: {reason}"
+    ),
+    "out.sequence.invalid.title": "Invalid output frame-sequencing settings",
+    "out.sequence.invalid.message": "Output frame-sequencing settings are invalid: {reasons}.",
+    "out.sequence.settings.title": "Output frame-sequencing settings",
+    "out.sequence.settings.message": (
+        "Frame step is {frame_step}; effective frame rate is {effective_fps} fps; "
+        "numbering mode is {numbering_mode}."
+    ),
+    "out.extension.unverifiable.title": "Output extension consistency unverifiable",
+    "out.extension.unverifiable.message": (
+        "The configured output extension could not be compared with the filename suffix."
+    ),
+    "out.extension.mismatch.title": "Output filename extension mismatch",
+    "out.extension.mismatch.message": (
+        "The explicit filename suffix is '{actual}', while Blender's configured output extension is '{expected}'."
+    ),
 
     # -- scene & camera -----------------------------------------------------
+    "scene.engine.configured.title": "Configured render engine",
+    "scene.engine.configured.message": "The active scene is configured to use render engine '{engine}'.",
+    "scene.engine.unverifiable.title": "Configured render engine unverifiable",
+    "scene.engine.unverifiable.message": "The active scene's configured render engine could not be read.",
+    "scene.frame_range.invalid.title": "Invalid scene frame range",
+    "scene.frame_range.invalid.message": "Frame start {frame_start} is greater than frame end {frame_end}.",
+    "scene.frame_range.valid.title": "Scene frame range",
+    "scene.frame_range.valid.message": "Scene frame range is {frame_start} through {frame_end}.",
+    "scene.frame_range.unverifiable.title": "Scene frame range unverifiable",
+    "scene.frame_range.unverifiable.message": "Scene frame start and end could not be read reliably.",
+    "scene.view_layers.available.title": "View layers available",
+    "scene.view_layers.available.message": "The active scene exposes {count} view layer(s).",
+    "scene.view_layers.missing.title": "No view layers available",
+    "scene.view_layers.missing.message": "The active scene has no available view layers.",
+    "scene.view_layers.unverifiable.title": "View layer availability unverifiable",
+    "scene.view_layers.unverifiable.message": "The active scene's view-layer inventory could not be inspected.",
+    "scene.resolution.valid.title": "Render resolution settings",
+    "scene.resolution.valid.message": "Render resolution is {resolution_x} × {resolution_y} at {percentage}%.",
+    "scene.resolution.invalid.title": "Invalid render resolution settings",
+    "scene.resolution.invalid.message": "Render resolution settings are invalid: {reasons}",
+    "scene.resolution.unverifiable.title": "Render resolution unverifiable",
+    "scene.resolution.unverifiable.message": "Render resolution settings could not be inspected reliably.",
     "scene.missing.title": "Active scene available",
     "scene.missing.message": "No active scene is available to inspect.",
     "scene.camera.missing.title": "Active scene render camera",
@@ -172,6 +228,13 @@ MESSAGES_EN: dict[str, str] = {
     ),
 
     # -- generic recommendations -------------------------------------------
+    "recommendation.review_output_location": "Review whether the output directory should be inside the delivered project structure.",
+    "recommendation.set_output_filename": "Choose a filename or frame-name prefix for rendered output.",
+    "recommendation.review_frame_sequence": "Review the non-default frame step; frames may be skipped intentionally or unintentionally.",
+    "recommendation.review_output_extension": "Align the explicit filename suffix with the configured Blender output format.",
+    "recommendation.review_frame_range": "Set the scene frame start and end so the start is not greater than the end.",
+    "recommendation.review_view_layers": "Ensure the scene contains the view-layer context required by the render workflow.",
+    "recommendation.review_render_resolution": "Set positive render width, height, and resolution percentage values.",
     "recommendation.save_project": (
         "Save the project to ensure all changes are included."
     ),

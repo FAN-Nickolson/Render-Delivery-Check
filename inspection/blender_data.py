@@ -42,8 +42,14 @@ class BlenderInspector:
                 count += 1
         return count
 
-    def render_engine(self) -> str:
-        return self._scene.render.engine
+    def render_engine(self) -> Optional[str]:
+        if self._scene is None:
+            return None
+        try:
+            value = self._scene.render.engine
+        except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            return None
+        return value if isinstance(value, str) and value else None
 
     def available_render_engines(self) -> Optional[Tuple[str, ...]]:
         """Return the locally registered engine IDs, or None if unobservable.
@@ -93,9 +99,57 @@ class BlenderInspector:
     def output_path(self) -> str:
         return self._scene.render.filepath
 
-    def resolution(self) -> Tuple[int, int, int]:
-        r = self._scene.render
-        return (r.resolution_x, r.resolution_y, r.resolution_percentage)
+    def resolution(self) -> Optional[Tuple[int, int, int]]:
+        if self._scene is None:
+            return None
+        try:
+            r = self._scene.render
+            return (r.resolution_x, r.resolution_y, r.resolution_percentage)
+        except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            return None
+
+    def scene_frame_bounds(self) -> Optional[Tuple[int, int]]:
+        """Return only frame_start/frame_end; OUT-007 owns frame_step."""
+        if self._scene is None:
+            return None
+        try:
+            return (self._scene.frame_start, self._scene.frame_end)
+        except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            return None
+
+    def output_sequence_settings(self):
+        """Read frame-step and frame-rate settings without changing the scene."""
+        if self._scene is None:
+            return None
+        render = getattr(self._scene, "render", None)
+        if render is None:
+            return None
+        try:
+            return {
+                "frame_step": getattr(self._scene, "frame_step"),
+                "fps": getattr(render, "fps"),
+                "fps_base": getattr(render, "fps_base"),
+                "is_movie_format": getattr(render, "is_movie_format", None),
+            }
+        except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            return None
+
+    def output_extension_settings(self):
+        """Read Blender's resolved extension and extension-appending toggle."""
+        if self._scene is None:
+            return None
+        render = getattr(self._scene, "render", None)
+        if render is None:
+            return None
+        try:
+            image_settings = getattr(render, "image_settings", None)
+            return {
+                "file_extension": getattr(render, "file_extension", None),
+                "use_file_extension": getattr(render, "use_file_extension", None),
+                "file_format": getattr(image_settings, "file_format", None),
+            }
+        except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            return None
 
     def frame_range(self) -> Tuple[int, int, int]:
         s = self._scene
@@ -139,6 +193,19 @@ class BlenderInspector:
 
     def view_layers(self) -> Tuple[str, ...]:
         return tuple(vl.name for vl in self._scene.view_layers)
+
+    def view_layer_inventory(self) -> Optional[Tuple[str, ...]]:
+        """Return available active-scene view-layer names, or None if unreadable."""
+        if self._scene is None:
+            return None
+        try:
+            layers = getattr(self._scene, "view_layers")
+            return tuple(
+                name for name in (getattr(layer, "name", None) for layer in layers)
+                if isinstance(name, str) and name.strip()
+            )
+        except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            return None
 
     def compositor_enabled(self) -> bool:
         from .compatibility import compositor_is_enabled
