@@ -4,9 +4,22 @@
 
 Render Delivery Check audits `.blend` projects before they are sent to another workstation or render farm. It reports observable project, output, scene, compositor, dependency, and environment conditions. RDC does not modify the project or attempt repairs.
 
-## Current build: 1.1.0
+## Current build: 1.1.1
 
-The Revision 3 catalog contains **50 checks**. Build 1.1.0 registers **42 checks**: 19 MVP, 22 additional 1.0, and the first additional 1.x check (`RDC-OUT-009`). Eight checks remain deferred to later 1.x work.
+The Revision 3 catalog contains **50 checks**. Build 1.1.1 registers **43 checks**: 19 MVP, 22 additional 1.0, and two additional 1.x checks (`RDC-OUT-009` and `RDC-SCENE-008`). Seven checks remain deferred to later 1.x work.
+
+## Runtime validation — Blender 5.2.3 LTS
+
+The 1.1.1 full-registry Wave F smoke test was executed successfully by the project maintainer in Blender 5.2.3 LTS.
+
+- Result: **PASS**
+- Registered checks: **43**; executions: **39**; skipped: **4** (expected for unavailable compositor graph paths)
+- Smoke-test cases: **35 passed**, **0 failed**
+- Execution errors: **0**
+- Scene, compositor, and resource-inventory snapshots remained stable.
+- The pre-existing Blender session dirty flag was preserved (`true` before and after the audit).
+
+See `VALIDATION_REPORT_1.1.1.json` and `INSTALL_AND_TEST_1.1.1.md` for the recorded result and reproduction instructions.
 
 ## Read-only design
 
@@ -87,11 +100,11 @@ The extension uses Blender's Python API and the Python standard library. Run uni
 python -m unittest discover -s tests -v
 ```
 
-For the installed Blender runtime check, run `tools/blender_p1_13_output_constraints_smoke_test.py` in the Python Console after reopening a saved, clean `.blend` file. See `INSTALL_AND_TEST_1.1.0.md`.
+For the installed Blender runtime check, run `tools/blender_p1_14_scene_visibility_wave_f_smoke_test.py` in Blender's Python Console or with Blender in background mode. The test preserves the pre-existing `bpy.data.is_dirty` state; it does not require that value to be `False`. See `INSTALL_AND_TEST_1.1.1.md`.
 
 ## Compatibility
 
-Target versions are Blender 4.5 LTS, 5.2 LTS, and 5.3. Build 1.0.12 Wave C was runtime-verified by the user in Blender 5.2.3 LTS. Build 1.1.0 requires a full 42-check runtime smoke test in Blender 5.2.3 LTS. Blender 4.5 LTS and Blender 5.3 remain unverified for build 1.1.0. Compatibility must not be claimed until the current build passes runtime testing on each target version.
+The extension manifest declares Blender 4.5.0 as its minimum version. Build 1.1.1 has been runtime-tested in Blender 5.2.3 LTS. Blender 4.5 LTS and Blender 5.3 have not been runtime-verified for this build; compatibility on those versions should not be claimed until tested.
 
 ## License
 

@@ -25,12 +25,17 @@ def _is_finite_number(value) -> bool:
 
 
 class BlenderInspector:
-    def __init__(self, scene) -> None:
+    def __init__(self, scene, view_layer=None) -> None:
         self._scene = scene
+        if view_layer is None:
+            context = self._safe_runtime_attr(bpy, "context")
+            if self._safe_runtime_attr(context, "scene") is scene:
+                view_layer = self._safe_runtime_attr(context, "view_layer")
+        self._view_layer = view_layer
 
     @classmethod
     def from_context(cls):
-        return cls(bpy.context.scene)
+        return cls(bpy.context.scene, getattr(bpy.context, "view_layer", None))
 
     def blender_version(self) -> str:
         return bpy.app.version_string
@@ -481,6 +486,96 @@ class BlenderInspector:
                 if isinstance(name, str) and name.strip()
             )
         except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            return None
+
+    def render_visibility_snapshot(self, *, max_objects: int = 10000, max_collections: int = 4096, max_depth: int = 64):
+        """Return a bounded, read-only visibility snapshot for the active scene/view layer.
+
+        Effective collection visibility is evaluated over every LayerCollection path.
+        An object is considered collection-included when at least one path is neither
+        excluded from the active view layer nor hidden from render by an ancestor or
+        its Collection datablock. Object.hide_render applies independently.
+        No depsgraph evaluation or scene update is requested.
+        """
+        scene = self._scene
+        view_layer = self._view_layer
+        if scene is None or view_layer is None:
+            return None
+        try:
+            scene_objects = tuple(scene.objects)
+            layer_objects = tuple(view_layer.objects)
+            if len(scene_objects) > max_objects or len(layer_objects) > max_objects:
+                return None
+            root = getattr(view_layer, "layer_collection", None)
+            if root is None:
+                return None
+
+            def identity(value):
+                try:
+                    return value.as_pointer()
+                except (AttributeError, ReferenceError, RuntimeError, TypeError):
+                    return id(value)
+
+            layer_ids = {identity(obj) for obj in layer_objects}
+            paths = {}
+            collection_count = 0
+            stack = [(root, False, False, 0)]
+            while stack:
+                layer_collection, inherited_excluded, inherited_hidden, depth = stack.pop()
+                collection_count += 1
+                if collection_count > max_collections or depth > max_depth:
+                    return None
+                collection = getattr(layer_collection, "collection", None)
+                if collection is None:
+                    return None
+                excluded_value = getattr(layer_collection, "exclude", None)
+                hidden_value = getattr(collection, "hide_render", None)
+                if not isinstance(excluded_value, bool) or not isinstance(hidden_value, bool):
+                    return None
+                excluded = inherited_excluded or excluded_value
+                hidden = inherited_hidden or hidden_value
+                try:
+                    members = tuple(collection.objects)
+                    children = tuple(layer_collection.children)
+                except (AttributeError, ReferenceError, RuntimeError, TypeError):
+                    return None
+                for obj in members:
+                    key = identity(obj)
+                    entry = paths.setdefault(key, {"visible_path_count": 0, "path_count": 0, "excluded_path_count": 0, "hidden_collection_path_count": 0})
+                    entry["path_count"] += 1
+                    if excluded:
+                        entry["excluded_path_count"] += 1
+                    if hidden:
+                        entry["hidden_collection_path_count"] += 1
+                    if not excluded and not hidden:
+                        entry["visible_path_count"] += 1
+                for child in reversed(children):
+                    stack.append((child, excluded, hidden, depth + 1))
+
+            records = []
+            for obj in scene_objects:
+                name = getattr(obj, "name", None)
+                if not isinstance(name, str) or not name:
+                    return None
+                hidden_value = getattr(obj, "hide_render", None)
+                if not isinstance(hidden_value, bool):
+                    return None
+                key = identity(obj)
+                path = paths.get(key, {"visible_path_count": 0, "path_count": 0, "excluded_path_count": 0, "hidden_collection_path_count": 0})
+                in_layer = key in layer_ids
+                effective = (not hidden_value) and path["visible_path_count"] > 0 and in_layer
+                records.append({
+                    "name": name,
+                    "object_hide_render": hidden_value,
+                    "in_active_view_layer": in_layer,
+                    "path_count": path["path_count"],
+                    "visible_path_count": path["visible_path_count"],
+                    "excluded_path_count": path["excluded_path_count"],
+                    "hidden_collection_path_count": path["hidden_collection_path_count"],
+                    "render_visible_by_inspected_context": effective,
+                })
+            return {"scene_name": getattr(scene, "name", None), "view_layer_name": getattr(view_layer, "name", None), "scene_object_count": len(scene_objects), "view_layer_object_count": len(layer_objects), "collection_count": collection_count, "objects": tuple(records)}
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
             return None
 
     def compositor_rendering_enabled(self) -> bool:

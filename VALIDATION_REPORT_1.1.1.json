@@ -1,0 +1,65 @@
+{
+  "product": "Render Delivery Check",
+  "version": "1.1.1",
+  "build_scope": "Scene Visibility Wave F",
+  "python_source_files_compiled": 65,
+  "manifest_version": "1.1.1",
+  "catalog_entries": 50,
+  "registered_checks": 43,
+  "mvp_checks": 19,
+  "additional_1_0_checks": 22,
+  "additional_1_x_checks": 2,
+  "deferred_1_x_checks": 7,
+  "registry_catalog_reconciliation": "PASS",
+  "read_only_markers": "PASS",
+  "wave_f_localization": "PASS",
+  "wave_f_static_read_only_scan": "PASS",
+  "blender_runtime": "PASS",
+  "runtime_target": "Blender 5.2.3 LTS",
+  "other_targets": "Blender 4.5 LTS and 5.3 unverified",
+  "notes": [
+    "Active ViewLayer.objects membership is observed; evaluated Dependency Graph membership is not assessed.",
+    "No depsgraph evaluation, scene mutation, visibility mutation, file writes, rendering, baking, or bpy.ops calls are performed by SCENE-008.",
+    "The pre-existing bpy.data.is_dirty flag was preserved; this session-state assertion is not a content fingerprint.",
+    "Blender 4.5 LTS and Blender 5.3 remain unverified for build 1.1.1."
+  ],
+  "unit_tests": 381,
+  "unit_test_result": "PASS",
+  "runtime_test_date": "2026-12-10",
+  "runtime_smoke_test": {
+    "name": "Scene Visibility Wave F Smoke Test r2",
+    "result": "PASS",
+    "registered_checks": 43,
+    "executed_checks": 39,
+    "skipped_checks": 4,
+    "smoke_test_cases": 35,
+    "passed_cases": 35,
+    "failed_cases": 0,
+    "execution_errors": 0,
+    "finding_count": 19,
+    "summary": {
+      "passed": 20,
+      "with_findings": 16,
+      "unverifiable": 3,
+      "skipped": 4,
+      "warnings": 7,
+      "information": 12,
+      "errors": 0
+    },
+    "scene_snapshot_unchanged": true,
+    "compositor_snapshot_unchanged": true,
+    "resource_inventory_stable": true,
+    "packed_resource_count_stable": true,
+    "dirty_state": {
+      "baseline_dirty": true,
+      "final_dirty": true,
+      "assessment": "PREEXISTING_DIRTY_STATE_PRESERVED"
+    },
+    "wave_d_compositor_checks": {
+      "RDC-COMP-004": "SKIPPED",
+      "RDC-COMP-005": "SKIPPED",
+      "RDC-COMP-006": "SKIPPED",
+      "reason": "No active compositor graph in the test scene."
+    }
+  }
+}

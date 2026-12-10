@@ -30,6 +30,7 @@ from ..checks.scene_camera import (
     check_scene_frame_range,
     check_view_layer_availability,
     check_render_resolution_sanity,
+    check_render_visibility_context,
 )
 from ..checks.compositor import (
     check_compositor_enabled,
@@ -65,7 +66,7 @@ from ..core.ids import (
     RDC_OUT_001, RDC_OUT_002, RDC_OUT_003, RDC_OUT_004,
     RDC_OUT_005, RDC_OUT_006, RDC_OUT_007, RDC_OUT_008, RDC_OUT_009,
     RDC_SCENE_001, RDC_SCENE_002, RDC_SCENE_003,
-    RDC_SCENE_004, RDC_SCENE_005, RDC_SCENE_006, RDC_SCENE_007,
+    RDC_SCENE_004, RDC_SCENE_005, RDC_SCENE_006, RDC_SCENE_007, RDC_SCENE_008,
     RDC_COMP_001, RDC_COMP_002, RDC_COMP_003,
     RDC_COMP_004, RDC_COMP_005, RDC_COMP_006,
     RDC_EXT_001, RDC_EXT_002, RDC_EXT_003, RDC_EXT_004, RDC_EXT_005,
@@ -96,6 +97,7 @@ def get_registry() -> Mapping[str, Callable]:
         RDC_SCENE_005: check_scene_frame_range,
         RDC_SCENE_006: check_view_layer_availability,
         RDC_SCENE_007: check_render_resolution_sanity,
+        RDC_SCENE_008: check_render_visibility_context,
         RDC_COMP_001: check_compositor_enabled,
         RDC_COMP_002: check_compositor_tree_availability,
         RDC_COMP_003: check_composite_output,

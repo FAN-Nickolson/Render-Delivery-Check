@@ -526,3 +526,116 @@ def check_render_resolution_sanity(ctx: CheckContext) -> CheckOutcome:
             ),
         )
     ])
+
+
+@read_only_check
+@mark_check(ids.RDC_SCENE_008)
+def check_render_visibility_context(ctx: CheckContext) -> CheckOutcome:
+    """SCENE-008: Inspect effective object visibility through scene collections.
+
+    This is a local scene-context observation, not a guarantee that every
+    object is required or that the delivery target has the same view-layer state.
+    """
+    getter = getattr(ctx.blender, "render_visibility_snapshot", None)
+    snapshot = getter() if callable(getter) else None
+    if not isinstance(snapshot, dict):
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_008,
+            title_key="scene.visibility.unverifiable.title",
+            message_key="scene.visibility.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_scene_source(ctx, "Scene.objects / ViewLayer.objects / LayerCollection.exclude / Collection.hide_render / Object.hide_render"),
+            evidence=make_evidence(
+                "render_visibility_inventory_unverifiable",
+                inventory_available=False,
+                depsgraph_evaluation_requested=False,
+            ),
+            recommendation_key="recommendation.verify_render_visibility",
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    objects = snapshot.get("objects")
+    if not isinstance(objects, (tuple, list)) or any(not isinstance(item, dict) for item in objects):
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_008,
+            title_key="scene.visibility.unverifiable.title",
+            message_key="scene.visibility.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_scene_source(ctx, "Scene.objects / ViewLayer.objects / LayerCollection"),
+            evidence=make_evidence("render_visibility_inventory_malformed", inventory_available=True, records_valid=False),
+            recommendation_key="recommendation.verify_render_visibility",
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    hidden = []
+    for item in objects:
+        name = item.get("name")
+        visible = item.get("render_visible_by_inspected_context")
+        if not isinstance(name, str) or not isinstance(visible, bool):
+            finding = DiagnosticFinding(
+                check_id=ids.RDC_SCENE_008,
+                title_key="scene.visibility.unverifiable.title",
+                message_key="scene.visibility.unverifiable.message",
+                default_severity=Severity.WARNING,
+                confidence=Confidence.LOW,
+                source_context=_scene_source(ctx, "Scene.objects / ViewLayer.objects / LayerCollection"),
+                evidence=make_evidence("render_visibility_record_unverifiable", records_valid=False),
+                recommendation_key="recommendation.verify_render_visibility",
+            )
+            return CheckOutcome.unverifiable([finding])
+        if not visible:
+            hidden.append(item)
+
+    if hidden:
+        direct_hidden = sum(1 for item in hidden if item.get("object_hide_render") is True)
+        excluded = sum(1 for item in hidden if item.get("in_active_view_layer") is False or item.get("excluded_path_count", 0) > 0)
+        collection_hidden = sum(1 for item in hidden if item.get("hidden_collection_path_count", 0) > 0)
+        examples = tuple(item["name"] for item in hidden[:20])
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_SCENE_008,
+            title_key="scene.visibility.hidden.title",
+            message_key="scene.visibility.hidden.message",
+            message_args={"count": len(hidden), "examples": ", ".join(examples)},
+            default_severity=Severity.WARNING,
+            confidence=Confidence.HIGH,
+            source_context=_scene_source(ctx, "Object.hide_render / Collection.hide_render / LayerCollection.exclude / ViewLayer.objects"),
+            evidence=make_evidence(
+                "objects_not_render_visible_in_inspected_context",
+                hidden_object_count=len(hidden),
+                direct_object_hide_render_count=direct_hidden,
+                excluded_or_not_in_active_view_layer_count=excluded,
+                hidden_collection_path_count=collection_hidden,
+                example_object_names=examples,
+                scene_object_count=snapshot.get("scene_object_count"),
+                view_layer_object_count=snapshot.get("view_layer_object_count"),
+                collection_count=snapshot.get("collection_count"),
+                target_render_visibility="not_assessed",
+                evaluated_scene_membership="not_assessed",
+                depsgraph_evaluation_requested=False,
+            ),
+            recommendation_key="recommendation.verify_render_visibility",
+        )
+        return CheckOutcome.with_findings([finding])
+
+    finding = DiagnosticFinding(
+        check_id=ids.RDC_SCENE_008,
+        title_key="scene.visibility.clear.title",
+        message_key="scene.visibility.clear.message",
+        message_args={"count": len(objects)},
+        default_severity=Severity.INFORMATION,
+        confidence=Confidence.HIGH,
+        source_context=_scene_source(ctx, "Object.hide_render / Collection.hide_render / LayerCollection.exclude / ViewLayer.objects"),
+        evidence=make_evidence(
+            "render_visibility_context_observed",
+            scene_object_count=len(objects),
+            view_layer_object_count=snapshot.get("view_layer_object_count"),
+            collection_count=snapshot.get("collection_count"),
+            all_scene_objects_render_visible=True,
+            target_render_visibility="not_assessed",
+            evaluated_scene_membership="not_assessed",
+            depsgraph_evaluation_requested=False,
+        ),
+    )
+    return CheckOutcome.with_findings([finding])

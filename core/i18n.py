@@ -226,6 +226,12 @@ MESSAGES_EN: dict[str, str] = {
     "scene.view_layers.missing.message": "The active scene has no available view layers.",
     "scene.view_layers.unverifiable.title": "View layer availability unverifiable",
     "scene.view_layers.unverifiable.message": "The active scene's view-layer inventory could not be inspected.",
+    "scene.visibility.clear.title": "Render visibility context inspected",
+    "scene.visibility.clear.message": "All {count} scene object(s) are included in the inspected active view-layer render context.",
+    "scene.visibility.hidden.title": "Objects excluded from the inspected render context",
+    "scene.visibility.hidden.message": "{count} scene object(s) are not render-visible through the inspected active view-layer and collection context. Examples: {examples}.",
+    "scene.visibility.unverifiable.title": "Render visibility context unverifiable",
+    "scene.visibility.unverifiable.message": "The scene and collection visibility context could not be inspected completely within the supported read-only bounds.",
     "scene.resolution.valid.title": "Render resolution settings",
     "scene.resolution.valid.message": "Render resolution is {resolution_x} × {resolution_y} at {percentage}%.",
     "scene.resolution.invalid.title": "Invalid render resolution settings",
@@ -338,6 +344,7 @@ MESSAGES_EN: dict[str, str] = {
     "recommendation.review_output_extension": "Align the explicit filename suffix with the configured Blender output format.",
     "recommendation.review_frame_range": "Set the scene frame start and end so the start is not greater than the end.",
     "recommendation.review_view_layers": "Ensure the scene contains the view-layer context required by the render workflow.",
+    "recommendation.verify_render_visibility": "Review Object Hide in Render, Collection Hide in Render, and the active View Layer collection exclusions. RDC did not change these settings.",
     "recommendation.review_render_resolution": "Set positive render width, height, and resolution percentage values.",
     "recommendation.save_project": (
         "Save the project to ensure all changes are included."

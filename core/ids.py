@@ -60,6 +60,7 @@ RDC_SCENE_004 = "RDC-SCENE-004"  # Scene render engine
 RDC_SCENE_005 = "RDC-SCENE-005"  # Scene frame range
 RDC_SCENE_006 = "RDC-SCENE-006"  # View layer availability
 RDC_SCENE_007 = "RDC-SCENE-007"  # Render resolution sanity
+RDC_SCENE_008 = "RDC-SCENE-008"  # Render visibility context
 
 # --- MVP Checks: COMPOSITOR ---
 RDC_COMP_001 = "RDC-COMP-001"  # Compositor enabled state
@@ -105,7 +106,7 @@ ADDITIONAL_1_0_CHECK_IDS = frozenset({
 
 # First implemented 1.x check. Keep separate from the frozen 1.0 catalog set.
 ADDITIONAL_1_X_CHECK_IDS = frozenset({
-    RDC_OUT_009,
+    RDC_OUT_009, RDC_SCENE_008,
 })
 
 # The MVP catalog is the mandatory first usable diagnostic core. Keep this
