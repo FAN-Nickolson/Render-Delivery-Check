@@ -67,7 +67,13 @@
     "deduplication": "normalized resolved path with source references preserved"
   },
   "third_party_imports": [],
-  "blender_runtime_test": "pending_user_run",
+  "blender_runtime_test": {
+    "initial_user_run": "11 of 12 cases passed; one UDIM assertion failed because it compared the aggregate inventory of two UDIM fixtures against only the first fixture expected paths",
+    "investigation": "Product inventory correctly included the external sibling tile from the partially packed second UDIM image; the assertion was incorrectly scoped",
+    "corrected_smoke_test": "included_in_repacked_archive; user_rerun_pending",
+    "read_only_observation_from_initial_run": "unchanged_clean_baseline",
+    "product_code_changed_after_runtime_run": false
+  },
   "target_runtime_versions": [
     "Blender 4.5 LTS",
     "Blender 5.2 LTS",

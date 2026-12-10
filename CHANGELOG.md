@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.6 — P1-4 Path Resolution Semantics
+
+- Added explicit path-resolution outcomes: RESOLVED, EMPTY, UNRESOLVED_BASE, INVALID, and UNSUPPORTED_STYLE.
+- Added filesystem observations that distinguish PRESENT, MISSING, ACCESS_DENIED, and UNVERIFIABLE.
+- Updated Project, Render Output, and External Dependencies checks to avoid reporting inaccessible or otherwise uninspectable paths as confirmed missing.
+- Classified ambiguous Windows network-share/device failures as UNVERIFIABLE, even when surfaced through FileNotFoundError; retained native WinError codes in filesystem observations.
+- Added explicit findings when a referenced file path resolves to a directory or other non-file object, and when an output parent exists but is not a directory.
+- Preserved read-only inspection: metadata is queried using `os.stat`; no write probes, temporary files, or directory creation are used.
+
+
 ## 1.0.1 — P0 corrective build
 
 ### Fixed
@@ -93,3 +103,10 @@
 - Added Blender-runtime smoke coverage for MovieClip references, image sequence current-frame paths, UDIM/UVTILE expansion, generated tile exclusion, missing-resource findings, and read-only state observation.
 - Python compile, manifest parsing, message-key coverage, registry/catalog ID sanity, and ZIP integrity checks pass.
 - Real Blender runtime testing of this build remains required; Blender 5.2.3 is the first target.
+
+
+### P1-3 diagnostic correction
+
+- Corrected the Blender resource smoke-test UDIM assertion to scope the expected two paths to the `UDIMAlbedo` fixture.
+- Added an aggregate assertion proving that the external sibling tile from `PartiallyPackedUDIM` remains in the inventory.
+- No product runtime code or extension manifest version was changed; this is a test-harness correction for the 1.0.5 development build.

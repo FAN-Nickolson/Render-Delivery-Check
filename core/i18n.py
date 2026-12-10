@@ -22,6 +22,14 @@ MESSAGES_EN: dict[str, str] = {
     "proj.path.available.message": (
         "The saved project file does not exist at: {path}"
     ),
+    "proj.path.unverifiable.title": "Saved project path unverifiable",
+    "proj.path.unverifiable.message": (
+        "The saved project path '{path}' could not be checked: {reason}"
+    ),
+    "proj.path.not_file.title": "Saved project path is not a file",
+    "proj.path.not_file.message": (
+        "The saved project path points to a {object_type}, not a regular .blend file: {path}"
+    ),
 
     # -- env ----------------------------------------------------------------
     "env.version.title": "Blender version",
@@ -44,7 +52,11 @@ MESSAGES_EN: dict[str, str] = {
     ),
     "out.dir.unverifiable.title": "Output directory availability",
     "out.dir.unverifiable.message": (
-        "Could not verify output directory permissions: {path}"
+        "Could not inspect output directory metadata at '{path}': {reason}"
+    ),
+    "out.dir.not_directory.title": "Output path parent is not a directory",
+    "out.dir.not_directory.message": (
+        "The output path parent exists but is a {object_type}, not a directory: {path}"
     ),
 
     # -- scene & camera -----------------------------------------------------
@@ -83,6 +95,10 @@ MESSAGES_EN: dict[str, str] = {
     "ext.image.unverifiable.title": "Image resource path unverifiable",
     "ext.image.unverifiable.message": (
         "The file path for image resource '{name}' could not be checked: {reason}"
+    ),
+    "ext.resource.not_file.title": "External resource path is not a file",
+    "ext.resource.not_file.message": (
+        "The {resource_label} '{name}' resolves to an existing {object_type}, not a regular file: {path}"
     ),
     "ext.movie_clip.missing.title": "Missing movie resource",
     "ext.movie_clip.missing.message": (

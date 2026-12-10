@@ -3,12 +3,16 @@
 """External Dependencies checks (EXT-*)."""
 
 from __future__ import annotations
+
 import os
+
 from ..core import ids
 from ..core.confidence import Confidence
+from ..core.path_results import FilesystemState, PathResolutionStatus
 from ..core.read_only import CheckContext, mark_check, read_only_check
 from ..core.result import CheckOutcome, DiagnosticFinding
 from ..core.severity import Severity
+from .path_semantics import inspect_path, resolve_path
 
 
 def _source_context_for_resources(resources):
@@ -39,6 +43,39 @@ def _source_context_for_resources(resources):
     }
 
 
+def _resolution_reason(resolution) -> str:
+    reasons = {
+        "empty_path": "The resource path is empty.",
+        "saved_project_base_unavailable": (
+            "The saved project base is unavailable, so the Blender-relative path cannot be resolved."
+        ),
+        "plain_relative_path_has_no_defined_base": (
+            "The path is relative but has no defined base; RDC did not guess the process working directory."
+        ),
+        "absolute_path_style_not_native_to_current_platform": (
+            "The path uses an absolute-path syntax that is not native to the current operating system."
+        ),
+        "invalid_path_value": "The path value is invalid.",
+        "path_normalization_failed": "The path could not be normalized safely.",
+    }
+    return reasons.get(
+        resolution.reason,
+        "The path could not be resolved from the available project context.",
+    )
+
+
+def _filesystem_reason(observation) -> str:
+    if observation.state is FilesystemState.ACCESS_DENIED:
+        return "Filesystem metadata access was explicitly denied."
+    if observation.state is FilesystemState.UNVERIFIABLE:
+        suffix = (
+            f" (OS error code {observation.error_code})"
+            if observation.error_code is not None else ""
+        )
+        return f"Filesystem metadata could not be inspected{suffix}."
+    return "Filesystem availability could not be established."
+
+
 def _resource_availability(
     ctx: CheckContext,
     resources,
@@ -50,15 +87,15 @@ def _resource_availability(
     unverifiable_message_key: str,
     resource_label: str,
 ) -> CheckOutcome:
-    """Check supported resource paths without guessing unresolved bases."""
+    """Distinguish confirmed missing resources from unresolved or inaccessible paths."""
     missing_by_path = {}
+    wrong_type_by_path = {}
     unverifiable = []
 
     for resource in resources:
         raw_path = getattr(resource, "file_path", None)
-        name = getattr(resource, "name", "<unnamed resource>")
-        resolved_path = ctx.paths.resolve(raw_path) if raw_path else None
-        if not resolved_path:
+        resolution = resolve_path(ctx.paths, raw_path)
+        if resolution.status is not PathResolutionStatus.RESOLVED:
             reference_details = sorted({
                 reference.resource_detail
                 for reference in getattr(resource, "references", ())
@@ -67,41 +104,58 @@ def _resource_availability(
             reason = (
                 "; ".join(reference_details)
                 if not raw_path and reference_details
-                else "The resource path is empty or cannot be resolved from the saved project base."
+                else _resolution_reason(resolution)
             )
             unverifiable.append({
                 "resource": resource,
                 "reason": reason,
+                "path_resolution_status": resolution.status.value,
+                "path_resolution_reason": resolution.reason,
             })
             continue
 
-        access_denied = getattr(ctx.filesystem, "metadata_access_denied", None)
-        if callable(access_denied) and access_denied(resolved_path):
-            unverifiable.append({
-                "resource": resource,
-                "reason": "Filesystem metadata access was denied.",
-                "resolved_path": resolved_path,
-            })
+        resolved_path = resolution.resolved_path
+        observation = inspect_path(ctx.filesystem, resolved_path)
+
+        if observation.state is FilesystemState.PRESENT:
+            if observation.object_type in {"file", "unknown"}:
+                continue
+            identity = os.path.normcase(os.path.normpath(resolved_path))
+            entry = wrong_type_by_path.setdefault(
+                identity,
+                {
+                    "path": raw_path,
+                    "resolved_path": resolved_path,
+                    "object_type": observation.object_type,
+                    "resources": [],
+                },
+            )
+            if resource not in entry["resources"]:
+                entry["resources"].append(resource)
             continue
 
-        exists = ctx.filesystem.exists(resolved_path)
-        is_file = getattr(ctx.filesystem, "is_file", None)
-        if exists and callable(is_file):
-            exists = bool(is_file(resolved_path))
-        if exists:
+        if observation.state is FilesystemState.MISSING:
+            identity = os.path.normcase(os.path.normpath(resolved_path))
+            entry = missing_by_path.setdefault(
+                identity,
+                {
+                    "path": raw_path,
+                    "resolved_path": resolved_path,
+                    "resources": [],
+                },
+            )
+            if resource not in entry["resources"]:
+                entry["resources"].append(resource)
             continue
 
-        identity = os.path.normcase(os.path.normpath(resolved_path))
-        entry = missing_by_path.setdefault(
-            identity,
-            {
-                "path": raw_path,
-                "resolved_path": resolved_path,
-                "resources": [],
-            },
-        )
-        if resource not in entry["resources"]:
-            entry["resources"].append(resource)
+        unverifiable.append({
+            "resource": resource,
+            "reason": _filesystem_reason(observation),
+            "resolved_path": resolved_path,
+            "filesystem_state": observation.state.value,
+            "filesystem_reason": observation.reason,
+            "filesystem_error_code": observation.error_code,
+        })
 
     findings = []
     for entry in missing_by_path.values():
@@ -124,12 +178,43 @@ def _resource_availability(
                 file_path=entry["path"],
                 source_context=source_context,
                 evidence={
+                    "availability_state": "missing",
                     "resource_names": names,
                     **({"image_datablocks": names}
                        if all(resource.kind.value in {"image", "image_tile"}
                               for resource in group) else {}),
                     "resource_kinds": sorted({resource.kind.value for resource in group}),
                     "reference_count": len(source_context["references"]),
+                    "resolved_path_identity": entry["resolved_path"],
+                },
+                recommendation_key="recommendation.restore_resource",
+            )
+        )
+
+    for entry in wrong_type_by_path.values():
+        group = entry["resources"]
+        names = sorted({getattr(resource, "name", "<unnamed resource>") for resource in group})
+        source_context = _source_context_for_resources(group)
+        findings.append(
+            DiagnosticFinding(
+                check_id=check_id,
+                title_key="ext.resource.not_file.title",
+                message_key="ext.resource.not_file.message",
+                message_args={
+                    "name": names[0] if names else "<unnamed resource>",
+                    "path": entry["path"],
+                    "resource_label": resource_label,
+                    "object_type": entry["object_type"],
+                },
+                default_severity=Severity.ERROR,
+                confidence=Confidence.HIGH,
+                datablock=names[0] if names else None,
+                file_path=entry["path"],
+                source_context=source_context,
+                evidence={
+                    "availability_state": "wrong_type",
+                    "observed_object_type": entry["object_type"],
+                    "resource_names": names,
                     "resolved_path_identity": entry["resolved_path"],
                 },
                 recommendation_key="recommendation.restore_resource",
@@ -156,8 +241,14 @@ def _resource_availability(
                 file_path=raw_path,
                 source_context=source_context,
                 evidence={
+                    "availability_state": "unverifiable",
                     "resource_kind": resource.kind.value,
                     "unverifiable_reason": entry["reason"],
+                    "path_resolution_status": entry.get("path_resolution_status"),
+                    "path_resolution_reason": entry.get("path_resolution_reason"),
+                    "filesystem_state": entry.get("filesystem_state"),
+                    "filesystem_reason": entry.get("filesystem_reason"),
+                    "filesystem_error_code": entry.get("filesystem_error_code"),
                     "resolved_path": entry.get("resolved_path"),
                 },
                 recommendation_key="recommendation.verify_resource_path",

@@ -55,7 +55,7 @@ RDC currently registers a subset of the Revision 3 checks across these modules:
 Target versions for validation:
 
 - Blender 4.5 LTS
-- Blender 5.2 LTS (the 1.0.5 P1-3 development build is being tested first on 5.2.3 LTS)
+- Blender 5.2 LTS (the 1.0.6 P1-4 development build is being tested first on 5.2.3 LTS)
 - Blender 5.3
 
 Compatibility is not considered confirmed for a target version until the extension has passed installation and runtime tests in that Blender release.
@@ -106,3 +106,24 @@ RDC emits one finding and preserves the references in `source_context` and
 - `RDC-EXT-010` checks the concrete current frame path resolved by `Image.filepath_from_user(image_user=...)` for supported `Image.source=SEQUENCE` references. It does not claim full sequence frame coverage.
 - `RDC-EXT-001` checks external UDIM tile paths using Blender's `<UDIM>` and `<UVTILE>` substitution tokens. Generated and individually packed tiles are excluded; packed-tile metadata is evaluated per tile so external sibling tiles remain checked.
 - Video Sequencer strip checks remain deferred to proposed `RDC-EXT-014` (1.x); complete sequence frame coverage remains `RDC-EXT-011` and is not included in this increment.
+
+
+## Explicit path and filesystem outcomes (1.0.6)
+
+Path resolution and filesystem availability are separate typed observations.
+`PathResolver.resolve_detailed()` distinguishes resolved paths, empty paths,
+unresolved bases, invalid values, and unsupported absolute-path syntax.
+`FilesystemInspector.inspect_path()` distinguishes PRESENT, MISSING,
+ACCESS_DENIED, and UNVERIFIABLE. Only explicit not-found results become
+missing-resource findings; permission denial and other metadata errors remain
+UNVERIFIABLE. RDC does not use `os.access()` to claim writeability and does not
+create probe files or directories.
+
+The 1.0.6 P1-4 increment updates `RDC-PROJ-003`, `RDC-OUT-003`, and the
+resource availability path used by `RDC-EXT-001`, `RDC-EXT-005`, and
+`RDC-EXT-010`. See `P1_4_FIX_REPORT.md` and
+`INSTALL_AND_TEST_1.0.6.md` for the exact behavior and Blender smoke test.
+
+### Windows network path classification (1.0.6)
+
+Ambiguous network/share/device failures are reported as `UNVERIFIABLE`, not as confirmed missing resources. Explicit native Windows file-not-found (`winerror=2`) remains `MISSING`; explicit network access-denied codes remain `ACCESS_DENIED`. The native WinError is retained as the filesystem observation's `error_code`.

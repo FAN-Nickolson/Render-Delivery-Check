@@ -1,0 +1,94 @@
+{
+  "product": "Render Delivery Check",
+  "version": "1.0.6",
+  "schema_version": "1.0.0",
+  "scope": "P1-4 path resolution and filesystem observation semantics",
+  "baseline": "render_delivery_check_1.0.5_P1_3_testfix.zip",
+  "unit_tests": {
+    "count": 85,
+    "result": "PASS"
+  },
+  "python_files": 40,
+  "python_compile": "PASS",
+  "python_parse_errors": [],
+  "manifest_parse": "PASS",
+  "manifest_id": "render_delivery_check",
+  "manifest_min_blender_version": "4.5.0",
+  "registry": {
+    "registered_check_count": 16,
+    "unique_registry_ids": true,
+    "packed_resource_check_id": "RDC-EXT-003",
+    "ext_002_reserved_for_linked_library": true
+  },
+  "message_keys": {
+    "used_literal_keys": 59,
+    "catalog_keys": 64,
+    "missing_keys": [],
+    "coverage": "PASS"
+  },
+  "path_resolution_states": [
+    "RESOLVED",
+    "EMPTY",
+    "UNRESOLVED_BASE",
+    "INVALID",
+    "UNSUPPORTED_STYLE"
+  ],
+  "filesystem_states": [
+    "PRESENT",
+    "MISSING",
+    "ACCESS_DENIED",
+    "UNVERIFIABLE"
+  ],
+  "updated_checks": [
+    "RDC-PROJ-003",
+    "RDC-OUT-003",
+    "RDC-EXT-001",
+    "RDC-EXT-005",
+    "RDC-EXT-010"
+  ],
+  "read_only_constraints": {
+    "uses_os_stat_for_metadata": true,
+    "uses_os_access_for_writeability": false,
+    "creates_probe_files": false,
+    "creates_directories": false,
+    "writes_project_or_resource_files": false
+  },
+  "blender_runtime_test": {
+    "script": "tools/blender_p1_4_path_semantics_smoke_test.py",
+    "case_count": 15,
+    "status": "USER_RUN_PENDING",
+    "includes_windows_network_path_error_mock": true
+  },
+  "runtime_versions_user_verified": [
+    "Blender 5.2.3 LTS (P0, P1-1, P1-2, P1-3)"
+  ],
+  "target_runtime_versions": [
+    "Blender 4.5 LTS",
+    "Blender 5.2 LTS",
+    "Blender 5.3"
+  ],
+  "zip_integrity": "PASS",
+  "zip_file_count": 54,
+  "archive_root": "blender_manifest.toml and extension files at archive root",
+  "windows_network_error_classification": {
+    "unavailable_network_winerror_codes": [
+      3,
+      21,
+      53,
+      64,
+      67,
+      121,
+      1231
+    ],
+    "access_denied_winerror_codes": [
+      5,
+      65
+    ],
+    "confirmed_file_not_found_winerror_codes": [
+      2
+    ],
+    "native_winerror_preserved_as_error_code": true,
+    "unavailable_network_paths_are": "UNVERIFIABLE",
+    "notes": "Windows native error codes are evaluated before errno because network path failures may be exposed through FileNotFoundError subclasses."
+  }
+}

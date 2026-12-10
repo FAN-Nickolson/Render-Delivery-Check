@@ -53,7 +53,7 @@ class RDC_OT_run_audit(Operator):
         audit_ctx = AuditContext(
             audit_id=f"audit-{datetime.now().timestamp()}",
             started_at=datetime.now(timezone.utc),
-            product_version="1.0.4",
+            product_version="1.0.6",
             blender_version=blender_inst.blender_version(),
             blender=blender_inst,
             filesystem=filesystem_inst,

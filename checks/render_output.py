@@ -3,12 +3,16 @@
 """Render Output checks (OUT-*)."""
 
 from __future__ import annotations
+
 import os
+
 from ..core import ids
 from ..core.confidence import Confidence
+from ..core.path_results import FilesystemState, PathResolutionStatus
 from ..core.read_only import CheckContext, mark_check, read_only_check
 from ..core.result import CheckOutcome, DiagnosticFinding
 from ..core.severity import Severity
+from .path_semantics import inspect_path, resolve_path
 
 
 @read_only_check
@@ -49,7 +53,7 @@ def check_output_path_type(ctx: CheckContext) -> CheckOutcome:
                 title_key="out.path.absolute.title",
                 message_key="out.path.absolute.message",
                 message_args={"path": path},
-                # Policy elevates this to WARNING for Farm/Portable
+                # Policy elevates this to WARNING for Farm/Portable.
                 default_severity=Severity.INFORMATION,
                 confidence=Confidence.HIGH,
                 file_path=path,
@@ -60,49 +64,48 @@ def check_output_path_type(ctx: CheckContext) -> CheckOutcome:
     return CheckOutcome.passed()
 
 
+def _output_dir_unverifiable(path: str, reason: str, evidence: dict) -> CheckOutcome:
+    finding = DiagnosticFinding(
+        check_id=ids.RDC_OUT_003,
+        title_key="out.dir.unverifiable.title",
+        message_key="out.dir.unverifiable.message",
+        message_args={"path": path, "reason": reason},
+        default_severity=Severity.WARNING,
+        confidence=Confidence.LOW,
+        file_path=path,
+        evidence={"availability_state": "unverifiable", **evidence},
+        recommendation_key="recommendation.verify_resource_path",
+    )
+    return CheckOutcome.unverifiable([finding])
+
+
 @read_only_check
 @mark_check(ids.RDC_OUT_003)
 def check_output_dir_exists(ctx: CheckContext) -> CheckOutcome:
-    """OUT-003: Inspect directory existence."""
+    """OUT-003: Distinguish missing directories from uncheckable metadata."""
     path = ctx.blender.output_path()
     if not path:
         return CheckOutcome.skipped()
 
-    # Resolve Blender path (e.g. //render -> D:\Projects\render)
-    resolved_path = ctx.paths.resolve(path)
-    if not resolved_path:
-        return CheckOutcome.unverifiable()
+    resolution = resolve_path(ctx.paths, path)
+    if resolution.status is not PathResolutionStatus.RESOLVED:
+        return _output_dir_unverifiable(
+            path,
+            resolution.reason or resolution.status.value,
+            {
+                "path_resolution_status": resolution.status.value,
+                "path_resolution_reason": resolution.reason,
+            },
+        )
 
-    # Get the parent directory of the output path
-    # since path might be //render/frame_
+    resolved_path = resolution.resolved_path
     if path.endswith(("/", "\\")):
         dir_path = resolved_path
     else:
-        dir_path = os.path.dirname(resolved_path)
+        dir_path = os.path.dirname(resolved_path) or resolved_path
 
-    if not dir_path:
-        # E.g., output is "C:\frame_", dirname is "C:\"
-        dir_path = resolved_path
-
-    if ctx.filesystem.metadata_access_denied(dir_path):
-        return CheckOutcome.with_findings([
-            DiagnosticFinding(
-                check_id=ids.RDC_OUT_003,
-                title_key="out.dir.unverifiable.title",
-                message_key="out.dir.unverifiable.message",
-                message_args={"path": dir_path},
-                default_severity=Severity.WARNING,
-                confidence=Confidence.UNKNOWN,
-                file_path=dir_path,
-            )
-        ])
-
-    is_valid_dir = (
-        ctx.filesystem.exists(dir_path)
-        and ctx.filesystem.is_dir(dir_path)
-    )
-
-    if not is_valid_dir:
+    observation = inspect_path(ctx.filesystem, dir_path)
+    if observation.state is FilesystemState.MISSING:
         return CheckOutcome.with_findings([
             DiagnosticFinding(
                 check_id=ids.RDC_OUT_003,
@@ -112,9 +115,46 @@ def check_output_dir_exists(ctx: CheckContext) -> CheckOutcome:
                 default_severity=Severity.ERROR,
                 confidence=Confidence.HIGH,
                 file_path=dir_path,
-                recommendation_key=(
-                    "recommendation.create_directory"
-                ),
+                evidence={
+                    "availability_state": "missing",
+                    "filesystem_reason": observation.reason,
+                    "filesystem_error_code": observation.error_code,
+                },
+                recommendation_key="recommendation.create_directory",
+            )
+        ])
+
+    if observation.state in {FilesystemState.ACCESS_DENIED, FilesystemState.UNVERIFIABLE}:
+        reason = (
+            "Filesystem metadata access was explicitly denied."
+            if observation.state is FilesystemState.ACCESS_DENIED
+            else "Filesystem metadata could not be inspected."
+        )
+        return _output_dir_unverifiable(
+            dir_path,
+            reason,
+            {
+                "filesystem_state": observation.state.value,
+                "filesystem_reason": observation.reason,
+                "filesystem_error_code": observation.error_code,
+            },
+        )
+
+    if observation.object_type != "directory":
+        return CheckOutcome.with_findings([
+            DiagnosticFinding(
+                check_id=ids.RDC_OUT_003,
+                title_key="out.dir.not_directory.title",
+                message_key="out.dir.not_directory.message",
+                message_args={"path": dir_path, "object_type": observation.object_type},
+                default_severity=Severity.ERROR,
+                confidence=Confidence.HIGH,
+                file_path=dir_path,
+                evidence={
+                    "availability_state": "wrong_type",
+                    "observed_object_type": observation.object_type,
+                },
+                recommendation_key="recommendation.create_directory",
             )
         ])
 
