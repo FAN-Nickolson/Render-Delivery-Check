@@ -64,6 +64,9 @@ RDC_SCENE_007 = "RDC-SCENE-007"  # Render resolution sanity
 RDC_COMP_001 = "RDC-COMP-001"  # Compositor enabled state
 RDC_COMP_002 = "RDC-COMP-002"  # Compositor node-tree availability
 RDC_COMP_003 = "RDC-COMP-003"  # Composite output node
+RDC_COMP_004 = "RDC-COMP-004"  # Render Layers source
+RDC_COMP_005 = "RDC-COMP-005"  # Basic output-chain connectivity
+RDC_COMP_006 = "RDC-COMP-006"  # Composite output node state
 
 # --- MVP Checks: EXTERNAL DEPENDENCIES ---
 RDC_EXT_001 = "RDC-EXT-001"  # Missing image files
@@ -95,6 +98,7 @@ ADDITIONAL_1_0_CHECK_IDS = frozenset({
     RDC_OUT_005, RDC_OUT_006, RDC_OUT_007, RDC_OUT_008,
     RDC_SCENE_004, RDC_SCENE_005, RDC_SCENE_006, RDC_SCENE_007,
     RDC_ENV_003, RDC_ENV_004, RDC_ENV_005,
+    RDC_COMP_004, RDC_COMP_005, RDC_COMP_006,
     RDC_EXT_006, RDC_EXT_007, RDC_EXT_008, RDC_EXT_009, RDC_EXT_011,
 })
 

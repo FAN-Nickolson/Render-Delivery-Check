@@ -252,6 +252,18 @@ MESSAGES_EN: dict[str, str] = {
     "comp.composite.missing.message": (
         "The compositor tree is missing a required Composite Output node."
     ),
+    "comp.render_layers.absent.title": "Render Layers source not found",
+    "comp.render_layers.absent.message": (
+        "No direct Render Layers source node was found in the active compositor tree; other source types may be intentional."
+    ),
+    "comp.output_chain.warning.title": "Compositor output chain may be incomplete",
+    "comp.output_chain.warning.message": (
+        "The active Composite output has a disconnected input or an upstream node on its path is muted."
+    ),
+    "comp.output_state.warning.title": "Composite output node is inactive",
+    "comp.output_state.warning.message": (
+        "A relevant Composite output node is muted or marked as an inactive output."
+    ),
 
     # -- external dependencies ---------------------------------------------
     "ext.image.missing.title": "Missing image file",

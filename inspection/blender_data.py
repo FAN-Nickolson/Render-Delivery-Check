@@ -465,8 +465,19 @@ class BlenderInspector:
         return has_compositor_output(tree)
 
     def composite_node_muted(self) -> bool:
-        # TODO: Implement when compositor check requires it
-        return False
+        # Backward-compatible aggregate accessor; detailed state is exposed below.
+        from .compatibility import get_compositor_tree, compositor_graph_snapshot
+        snapshot = compositor_graph_snapshot(get_compositor_tree(self._scene))
+        if snapshot is None:
+            return False
+        values = [snapshot.nodes[index].mute for index in range(len(snapshot.nodes))
+                  if snapshot.nodes[index].is_composite_output]
+        return any(value is True for value in values)
+
+    def compositor_graph_snapshot(self):
+        """Return a bounded, read-only snapshot of the active compositor graph."""
+        from .compatibility import get_compositor_tree, compositor_graph_snapshot
+        return compositor_graph_snapshot(get_compositor_tree(self._scene))
 
     @staticmethod
     def _image_identity(image) -> int:

@@ -34,6 +34,9 @@ from ..checks.compositor import (
     check_compositor_enabled,
     check_compositor_tree_availability,
     check_composite_output,
+    check_render_layers_source,
+    check_basic_output_chain_connectivity,
+    check_composite_output_state,
 )
 from ..checks.external_dependencies import (
     check_missing_images,
@@ -63,6 +66,7 @@ from ..core.ids import (
     RDC_SCENE_001, RDC_SCENE_002, RDC_SCENE_003,
     RDC_SCENE_004, RDC_SCENE_005, RDC_SCENE_006, RDC_SCENE_007,
     RDC_COMP_001, RDC_COMP_002, RDC_COMP_003,
+    RDC_COMP_004, RDC_COMP_005, RDC_COMP_006,
     RDC_EXT_001, RDC_EXT_002, RDC_EXT_003, RDC_EXT_004, RDC_EXT_005,
     RDC_EXT_006, RDC_EXT_007, RDC_EXT_008, RDC_EXT_009, RDC_EXT_010, RDC_EXT_011,
     RDC_ENV_001, RDC_ENV_002, RDC_ENV_003, RDC_ENV_004, RDC_ENV_005,
@@ -93,6 +97,9 @@ def get_registry() -> Mapping[str, Callable]:
         RDC_COMP_001: check_compositor_enabled,
         RDC_COMP_002: check_compositor_tree_availability,
         RDC_COMP_003: check_composite_output,
+        RDC_COMP_004: check_render_layers_source,
+        RDC_COMP_005: check_basic_output_chain_connectivity,
+        RDC_COMP_006: check_composite_output_state,
         RDC_EXT_001: check_missing_images,
         RDC_EXT_002: check_linked_library_availability,
         RDC_EXT_003: check_packed_images,

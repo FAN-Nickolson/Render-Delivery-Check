@@ -151,3 +151,200 @@ def check_composite_output(ctx: CheckContext) -> CheckOutcome:
             )
         ])
     return CheckOutcome.passed()
+
+
+@read_only_check
+@mark_check(ids.RDC_COMP_004)
+def check_render_layers_source(ctx: CheckContext) -> CheckOutcome:
+    """COMP-004: Inspect for a supported direct Render Layers source."""
+    if not ctx.blender.compositor_enabled():
+        return CheckOutcome.skipped()
+    tree_available = getattr(ctx.blender, "compositor_tree_available", None)
+    if callable(tree_available) and not tree_available():
+        return CheckOutcome.skipped()
+    snapshot_getter = getattr(ctx.blender, "compositor_graph_snapshot", None)
+    snapshot = snapshot_getter() if callable(snapshot_getter) else None
+    if snapshot is None:
+        return CheckOutcome.unverifiable()
+    names = tuple(node.name for node in snapshot.nodes if node.is_render_layers)
+    if names:
+        return CheckOutcome.passed()
+    scene_name, tree_name = _compositor_owner(ctx)
+    return CheckOutcome.with_findings([
+        DiagnosticFinding(
+            check_id=ids.RDC_COMP_004,
+            title_key="comp.render_layers.absent.title",
+            message_key="comp.render_layers.absent.message",
+            default_severity=Severity.INFORMATION,
+            confidence=Confidence.HIGH,
+            source_context=make_source_context(
+                module="compositor", owner_type="compositor_tree",
+                owner_name=tree_name, property_path="CompositorNodeTree.nodes",
+                references=(({
+                    "module": "compositor", "owner_type": "active_scene_compositor",
+                    "owner_name": scene_name,
+                    "resource_detail": "No direct Render Layers source node was found; other source types may be intentional.",
+                },) if scene_name else ()),
+            ),
+            evidence=make_evidence(
+                "render_layers_source_absent", render_layers_node_names=(),
+                inspected_node_count=len(snapshot.nodes), nested_groups_traversed=False,
+            ),
+        )
+    ])
+
+
+@read_only_check
+@mark_check(ids.RDC_COMP_005)
+def check_basic_output_chain_connectivity(ctx: CheckContext) -> CheckOutcome:
+    """COMP-005: Bounded upstream traversal from active Composite outputs."""
+    if not ctx.blender.compositor_enabled():
+        return CheckOutcome.skipped()
+    tree_available = getattr(ctx.blender, "compositor_tree_available", None)
+    if callable(tree_available) and not tree_available():
+        return CheckOutcome.skipped()
+    snapshot_getter = getattr(ctx.blender, "compositor_graph_snapshot", None)
+    snapshot = snapshot_getter() if callable(snapshot_getter) else None
+    if snapshot is None:
+        return CheckOutcome.unverifiable()
+
+    if any(
+        node.is_composite_output and node.bl_idname == "NodeGroupOutput"
+        and node.is_active_output is None for node in snapshot.nodes
+    ):
+        return CheckOutcome.unverifiable()
+    output_indices = [
+        index for index, node in enumerate(snapshot.nodes)
+        if node.is_composite_output and (
+            node.bl_idname != "NodeGroupOutput" or node.is_active_output is True
+        )
+    ]
+    if not output_indices:
+        # COMP-003 owns the missing-output condition.
+        return CheckOutcome.skipped()
+
+    reverse_edges = {}
+    for source, target in snapshot.links:
+        reverse_edges.setdefault(target, []).append(source)
+    if any(snapshot.nodes[index].input_connected is None for index in output_indices):
+        return CheckOutcome.unverifiable()
+    disconnected = [snapshot.nodes[index].name for index in output_indices
+                    if snapshot.nodes[index].input_connected is False]
+    visited = set()
+    muted = set()
+    unknown_mute = set()
+    queue = [(index, 0) for index in output_indices]
+    while queue:
+        current, depth = queue.pop(0)
+        if current in visited:
+            continue
+        if len(visited) >= 256 or depth > 64:
+            return CheckOutcome.unverifiable()
+        visited.add(current)
+        node = snapshot.nodes[current]
+        if current not in output_indices:
+            if node.mute is True:
+                muted.add(node.name)
+            elif node.mute is None:
+                unknown_mute.add(node.name)
+        for upstream in reverse_edges.get(current, ()):
+            if upstream not in visited:
+                queue.append((upstream, depth + 1))
+
+    if unknown_mute:
+        return CheckOutcome.unverifiable()
+    if not disconnected and not muted:
+        return CheckOutcome.passed()
+    scene_name, tree_name = _compositor_owner(ctx)
+    observations = []
+    if disconnected:
+        observations.append("composite_output_input_disconnected")
+    if muted:
+        observations.append("muted_upstream_node_on_output_path")
+    return CheckOutcome.with_findings([
+        DiagnosticFinding(
+            check_id=ids.RDC_COMP_005,
+            title_key="comp.output_chain.warning.title",
+            message_key="comp.output_chain.warning.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.HIGH,
+            source_context=make_source_context(
+                module="compositor", owner_type="compositor_tree",
+                owner_name=tree_name, property_path="CompositorNodeTree.links",
+                references=(({
+                    "module": "compositor", "owner_type": "active_scene_compositor",
+                    "owner_name": scene_name,
+                    "resource_detail": "Bounded upstream traversal from active Composite output nodes.",
+                },) if scene_name else ()),
+            ),
+            evidence=make_evidence(
+                "compositor_output_chain_has_issues", observations=tuple(observations),
+                disconnected_output_names=tuple(disconnected),
+                muted_upstream_node_names=tuple(sorted(muted)),
+                traversed_node_count=len(visited), max_nodes=256, max_depth=64,
+                nested_groups_traversed=False,
+            ),
+            recommendation_key="recommendation.fix_compositor",
+        )
+    ])
+
+
+@read_only_check
+@mark_check(ids.RDC_COMP_006)
+def check_composite_output_state(ctx: CheckContext) -> CheckOutcome:
+    """COMP-006: Inspect mute and active-output state where exposed."""
+    if not ctx.blender.compositor_enabled():
+        return CheckOutcome.skipped()
+    tree_available = getattr(ctx.blender, "compositor_tree_available", None)
+    if callable(tree_available) and not tree_available():
+        return CheckOutcome.skipped()
+    snapshot_getter = getattr(ctx.blender, "compositor_graph_snapshot", None)
+    snapshot = snapshot_getter() if callable(snapshot_getter) else None
+    if snapshot is None:
+        return CheckOutcome.unverifiable()
+    outputs = [node for node in snapshot.nodes if node.is_composite_output]
+    active_outputs = [
+        node for node in outputs
+        if node.bl_idname != "NodeGroupOutput" or node.is_active_output is not False
+    ]
+    if not outputs:
+        # COMP-003 owns missing required output detection.
+        return CheckOutcome.skipped()
+    unknown = [node.name for node in active_outputs if node.mute is None]
+    unknown.extend(
+        node.name for node in outputs
+        if node.bl_idname == "NodeGroupOutput" and node.is_active_output is None
+    )
+    inactive = [
+        node.name for node in outputs
+        if node.bl_idname == "NodeGroupOutput" and node.is_active_output is False
+    ]
+    muted = [node.name for node in active_outputs if node.mute is True]
+    if unknown:
+        return CheckOutcome.unverifiable()
+    if not inactive and not muted:
+        return CheckOutcome.passed()
+    scene_name, tree_name = _compositor_owner(ctx)
+    return CheckOutcome.with_findings([
+        DiagnosticFinding(
+            check_id=ids.RDC_COMP_006,
+            title_key="comp.output_state.warning.title",
+            message_key="comp.output_state.warning.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.HIGH,
+            source_context=make_source_context(
+                module="compositor", owner_type="compositor_tree",
+                owner_name=tree_name, property_path="CompositorNodeTree.nodes",
+                references=(({
+                    "module": "compositor", "owner_type": "active_scene_compositor",
+                    "owner_name": scene_name,
+                    "resource_detail": "Composite output mute and active-output flags were inspected.",
+                },) if scene_name else ()),
+            ),
+            evidence=make_evidence(
+                "composite_output_inactive_or_muted",
+                muted_output_names=tuple(muted), inactive_output_names=tuple(inactive),
+            ),
+            recommendation_key="recommendation.fix_compositor",
+        )
+    ])
