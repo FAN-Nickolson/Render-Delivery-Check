@@ -43,7 +43,7 @@ def _source_context_for_resources(resources):
         "sound": "Sound.filepath",
         "font": "VectorFont.filepath",
         "library": "Library.filepath",
-        "cache": "CacheFile.filepath",
+        "cache": "CacheFile.filepath / PointCache.filepath / FluidDomainSettings.cache_directory",
         "volume": "Volume.filepath",
     }
     property_path_values = sorted({property_paths[kind] for kind in kinds if kind in property_paths})
@@ -144,7 +144,23 @@ def _resource_availability(
         observation = inspect_path(ctx.filesystem, resolved_path)
 
         if observation.state is FilesystemState.PRESENT:
-            if observation.object_type in {"file", "unknown"}:
+            if observation.object_type == "unknown":
+                unverifiable.append({
+                    "resource": resource,
+                    "reason": "The path exists, but its filesystem object type could not be determined.",
+                    "resolved_path": resolved_path,
+                    "filesystem_state": observation.state.value,
+                    "filesystem_reason": "object_type_unavailable",
+                })
+                continue
+
+            accepted_types = {"file"}
+            if resource.kind.value == "cache" and any(
+                "cache_path_type=directory" in (reference.resource_detail or "")
+                for reference in getattr(resource, "references", ())
+            ):
+                accepted_types = {"directory"}
+            if observation.object_type in accepted_types:
                 continue
             identity = os.path.normcase(os.path.normpath(resolved_path))
             entry = wrong_type_by_path.setdefault(
@@ -575,11 +591,188 @@ def check_image_sequence_availability(ctx: CheckContext) -> CheckOutcome:
     )
 
 
+def _unverifiable_resource_inventory(
+    *, check_id: str, title_key: str, message_key: str,
+    inventory_name: str, property_path: str,
+) -> CheckOutcome:
+    finding = DiagnosticFinding(
+        check_id=check_id,
+        title_key=title_key,
+        message_key=message_key,
+        message_args={"name": inventory_name, "reason": "The supported active-scene inventory could not be read."},
+        default_severity=Severity.WARNING,
+        confidence=Confidence.LOW,
+        source_context=make_source_context(
+            module="external_dependencies",
+            owner_type="external_resource_inventory",
+            owner_name=None,
+            property_path=property_path,
+        ),
+        target_dependency=False,
+        evidence=make_evidence(
+            "external_resource_inventory_unverifiable",
+            resource_inventory=inventory_name,
+            inventory_available=False,
+            filesystem_lookup_performed=False,
+        ),
+        recommendation_key="recommendation.verify_resource_path",
+    )
+    return CheckOutcome.unverifiable([finding])
+
+
+@read_only_check
+@mark_check(ids.RDC_EXT_006)
+def check_sound_resource_availability(ctx: CheckContext) -> CheckOutcome:
+    """EXT-006: Check external sounds referenced by visible Speakers and Sound strips."""
+    getter = getattr(ctx.blender, "sounds", None)
+    resources = getter() if callable(getter) else None
+    if resources is None:
+        return _unverifiable_resource_inventory(
+            check_id=ids.RDC_EXT_006,
+            title_key="ext.sound.unverifiable.title",
+            message_key="ext.sound.unverifiable.message",
+            inventory_name="active-scene Speaker objects and Sound strips",
+            property_path="Speaker.sound / SequenceEditor.strips_all[type=SOUND].sound / Sound.filepath",
+        )
+    return _resource_availability(
+        ctx, resources,
+        check_id=ids.RDC_EXT_006,
+        title_key="ext.sound.missing.title",
+        message_key="ext.sound.missing.message",
+        unverifiable_title_key="ext.sound.unverifiable.title",
+        unverifiable_message_key="ext.sound.unverifiable.message",
+        resource_label="sound file",
+    )
+
+
+@read_only_check
+@mark_check(ids.RDC_EXT_007)
+def check_font_resource_availability(ctx: CheckContext) -> CheckOutcome:
+    """EXT-007: Check external fonts used by visible Text objects."""
+    getter = getattr(ctx.blender, "fonts", None)
+    resources = getter() if callable(getter) else None
+    if resources is None:
+        return _unverifiable_resource_inventory(
+            check_id=ids.RDC_EXT_007,
+            title_key="ext.font.unverifiable.title",
+            message_key="ext.font.unverifiable.message",
+            inventory_name="active-scene text-object fonts",
+            property_path="Object(type=FONT).data.font / VectorFont.filepath",
+        )
+    return _resource_availability(
+        ctx, resources,
+        check_id=ids.RDC_EXT_007,
+        title_key="ext.font.missing.title",
+        message_key="ext.font.missing.message",
+        unverifiable_title_key="ext.font.unverifiable.title",
+        unverifiable_message_key="ext.font.unverifiable.message",
+        resource_label="font file",
+    )
+
+
+@read_only_check
+@mark_check(ids.RDC_EXT_008)
+def check_cache_and_simulation_resource_paths(ctx: CheckContext) -> CheckOutcome:
+    """EXT-008: Check selected CacheFile and explicitly baked PointCache paths."""
+    getter = getattr(ctx.blender, "caches", None)
+    resources = getter() if callable(getter) else None
+    if resources is None:
+        return _unverifiable_resource_inventory(
+            check_id=ids.RDC_EXT_008,
+            title_key="ext.cache.unverifiable.title",
+            message_key="ext.cache.unverifiable.message",
+            inventory_name="active-scene cache and simulation paths",
+            property_path="Modifier.cache_file / Constraint.cache_file / PointCache.filepath / FluidDomainSettings.cache_directory",
+        )
+    return _resource_availability(
+        ctx, resources,
+        check_id=ids.RDC_EXT_008,
+        title_key="ext.cache.missing.title",
+        message_key="ext.cache.missing.message",
+        unverifiable_title_key="ext.cache.unverifiable.title",
+        unverifiable_message_key="ext.cache.unverifiable.message",
+        resource_label="cache or simulation resource",
+    )
+
+
+@read_only_check
+@mark_check(ids.RDC_EXT_009)
+def check_volume_resource_availability(ctx: CheckContext) -> CheckOutcome:
+    """EXT-009: Check external Volume files used by visible Volume objects."""
+    getter = getattr(ctx.blender, "volumes", None)
+    resources = getter() if callable(getter) else None
+    if resources is None:
+        return _unverifiable_resource_inventory(
+            check_id=ids.RDC_EXT_009,
+            title_key="ext.volume.unverifiable.title",
+            message_key="ext.volume.unverifiable.message",
+            inventory_name="active-scene volume objects",
+            property_path="Object(type=VOLUME).data.filepath / Volume.filepath",
+        )
+    return _resource_availability(
+        ctx, resources,
+        check_id=ids.RDC_EXT_009,
+        title_key="ext.volume.missing.title",
+        message_key="ext.volume.missing.message",
+        unverifiable_title_key="ext.volume.unverifiable.title",
+        unverifiable_message_key="ext.volume.unverifiable.message",
+        resource_label="volume file",
+    )
+
+
+@read_only_check
+@mark_check(ids.RDC_EXT_011)
+def check_image_sequence_frame_coverage(ctx: CheckContext) -> CheckOutcome:
+    """EXT-011: Check explicitly configured image-sequence frame files."""
+    getter = getattr(ctx.blender, "image_sequence_frame_coverage", None)
+    resources = getter() if callable(getter) else None
+    if resources is None:
+        return _unverifiable_resource_inventory(
+            check_id=ids.RDC_EXT_011,
+            title_key="ext.image_sequence_coverage.unverifiable.title",
+            message_key="ext.image_sequence_coverage.unverifiable.message",
+            inventory_name="active-scene image sequence frame coverage",
+            property_path="Image.filepath / ImageUser.frame_duration / ImageUser.frame_offset",
+        )
+    return _resource_availability(
+        ctx, resources,
+        check_id=ids.RDC_EXT_011,
+        title_key="ext.image_sequence_coverage.missing.title",
+        message_key="ext.image_sequence_coverage.missing.message",
+        unverifiable_title_key="ext.image_sequence_coverage.unverifiable.title",
+        unverifiable_message_key="ext.image_sequence_coverage.unverifiable.message",
+        resource_label="image sequence frame",
+    )
+
+
 @read_only_check
 @mark_check(ids.RDC_EXT_003)
 def check_packed_images(ctx: CheckContext) -> CheckOutcome:
-    """EXT-003: Report packed resources state."""
-    count = ctx.blender.packed_images_count()
+    """EXT-003: Report supported packed resource datablocks."""
+    getter = getattr(ctx.blender, "packed_resources_count", None)
+    if not callable(getter):
+        getter = getattr(ctx.blender, "packed_images_count", None)
+    count = getter() if callable(getter) else None
+    if count is None or isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_EXT_003,
+            title_key="ext.packed.unverifiable.title",
+            message_key="ext.packed.unverifiable.message",
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=make_source_context(
+                module="external_dependencies",
+                owner_type="packed_resource_inventory",
+                owner_name=None,
+                property_path="supported packed Images, Sounds, Fonts, Volumes and Libraries",
+            ),
+            evidence=make_evidence(
+                "packed_resource_inventory_unverifiable",
+                inventory_available=False,
+            ),
+            recommendation_key="recommendation.verify_resource_path",
+        )
+        return CheckOutcome.unverifiable([finding])
 
     if count > 0:
         return CheckOutcome.with_findings([
@@ -594,11 +787,12 @@ def check_packed_images(ctx: CheckContext) -> CheckOutcome:
                     module="external_dependencies",
                     owner_type="packed_resource_inventory",
                     owner_name=None,
-                    property_path="Image.packed_files",
+                    property_path="supported packed Images, Sounds, Fonts, Volumes and Libraries",
                 ),
                 evidence=make_evidence(
                     "packed_resource_count_observed",
                     packed_count=count,
+                    resource_kinds=("image", "sound", "font", "volume", "library"),
                 ),
             )
         ])

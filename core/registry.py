@@ -42,6 +42,11 @@ from ..checks.external_dependencies import (
     check_dependency_usage_classification,
     check_movie_clip_availability,
     check_image_sequence_availability,
+    check_sound_resource_availability,
+    check_font_resource_availability,
+    check_cache_and_simulation_resource_paths,
+    check_volume_resource_availability,
+    check_image_sequence_frame_coverage,
 )
 from ..checks.environment import (
     check_blender_version,
@@ -58,7 +63,8 @@ from ..core.ids import (
     RDC_SCENE_001, RDC_SCENE_002, RDC_SCENE_003,
     RDC_SCENE_004, RDC_SCENE_005, RDC_SCENE_006, RDC_SCENE_007,
     RDC_COMP_001, RDC_COMP_002, RDC_COMP_003,
-    RDC_EXT_001, RDC_EXT_002, RDC_EXT_003, RDC_EXT_004, RDC_EXT_005, RDC_EXT_010,
+    RDC_EXT_001, RDC_EXT_002, RDC_EXT_003, RDC_EXT_004, RDC_EXT_005,
+    RDC_EXT_006, RDC_EXT_007, RDC_EXT_008, RDC_EXT_009, RDC_EXT_010, RDC_EXT_011,
     RDC_ENV_001, RDC_ENV_002, RDC_ENV_003, RDC_ENV_004, RDC_ENV_005,
 )
 
@@ -93,6 +99,11 @@ def get_registry() -> Mapping[str, Callable]:
         RDC_EXT_004: check_dependency_usage_classification,
         RDC_EXT_005: check_movie_clip_availability,
         RDC_EXT_010: check_image_sequence_availability,
+        RDC_EXT_006: check_sound_resource_availability,
+        RDC_EXT_007: check_font_resource_availability,
+        RDC_EXT_008: check_cache_and_simulation_resource_paths,
+        RDC_EXT_009: check_volume_resource_availability,
+        RDC_EXT_011: check_image_sequence_frame_coverage,
         RDC_ENV_001: check_blender_version,
         RDC_ENV_002: check_local_render_engine_availability,
         RDC_ENV_003: check_ocio_configuration,

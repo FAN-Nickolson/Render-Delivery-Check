@@ -73,7 +73,12 @@ RDC_EXT_004 = "RDC-EXT-004"  # Dependency usage classification
 
 # --- Additional 1.0 EXTERNAL DEPENDENCIES checks ---
 RDC_EXT_005 = "RDC-EXT-005"  # Movie clip availability
-RDC_EXT_010 = "RDC-EXT-010"  # Image sequence availability
+RDC_EXT_010 = "RDC-EXT-010"  # Image sequence current-frame availability
+RDC_EXT_011 = "RDC-EXT-011"  # Image sequence frame coverage
+RDC_EXT_006 = "RDC-EXT-006"  # Sound resource availability
+RDC_EXT_007 = "RDC-EXT-007"  # Font resource availability
+RDC_EXT_008 = "RDC-EXT-008"  # Cache and simulation resource paths
+RDC_EXT_009 = "RDC-EXT-009"  # Volume resource availability
 
 # --- MVP Checks: ENVIRONMENT ---
 RDC_ENV_001 = "RDC-ENV-001"  # Blender version/build
@@ -90,6 +95,7 @@ ADDITIONAL_1_0_CHECK_IDS = frozenset({
     RDC_OUT_005, RDC_OUT_006, RDC_OUT_007, RDC_OUT_008,
     RDC_SCENE_004, RDC_SCENE_005, RDC_SCENE_006, RDC_SCENE_007,
     RDC_ENV_003, RDC_ENV_004, RDC_ENV_005,
+    RDC_EXT_006, RDC_EXT_007, RDC_EXT_008, RDC_EXT_009, RDC_EXT_011,
 })
 
 # The MVP catalog is the mandatory first usable diagnostic core. Keep this

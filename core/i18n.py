@@ -39,6 +39,27 @@ MESSAGES_EN: dict[str, str] = {
     "proj.root.wrong_type.title": "Project-relative path base is not a directory",
     "proj.root.wrong_type.message": "The project root resolves to a {object_type}, not a directory.",
 
+    "ext.sound.missing.title": "Missing sound resource",
+    "ext.sound.missing.message": "The sound resource '{name}' is missing at: {path}",
+    "ext.sound.unverifiable.title": "Sound resource availability unverifiable",
+    "ext.sound.unverifiable.message": "The sound resource '{name}' could not be verified: {reason}",
+    "ext.font.missing.title": "Missing external font",
+    "ext.font.missing.message": "The font resource '{name}' is missing at: {path}",
+    "ext.font.unverifiable.title": "Font resource availability unverifiable",
+    "ext.font.unverifiable.message": "The font resource '{name}' could not be verified: {reason}",
+    "ext.cache.missing.title": "Missing cache or simulation resource",
+    "ext.cache.missing.message": "The cache or simulation resource '{name}' is missing at: {path}",
+    "ext.cache.unverifiable.title": "Cache or simulation resource availability unverifiable",
+    "ext.cache.unverifiable.message": "The cache or simulation resource '{name}' could not be verified: {reason}",
+    "ext.volume.missing.title": "Missing volume resource",
+    "ext.volume.missing.message": "The volume resource '{name}' is missing at: {path}",
+    "ext.volume.unverifiable.title": "Volume resource availability unverifiable",
+    "ext.volume.unverifiable.message": "The volume resource '{name}' could not be verified: {reason}",
+    "ext.image_sequence_coverage.missing.title": "Missing image sequence frame",
+    "ext.image_sequence_coverage.missing.message": "The image sequence '{name}' has a missing referenced frame at: {path}",
+    "ext.image_sequence_coverage.unverifiable.title": "Image sequence frame coverage unverifiable",
+    "ext.image_sequence_coverage.unverifiable.message": "The referenced frame coverage for image sequence '{name}' could not be verified: {reason}",
+
     # -- env ----------------------------------------------------------------
     "env.version.title": "Blender version",
     "env.version.message": (
@@ -237,9 +258,13 @@ MESSAGES_EN: dict[str, str] = {
     "ext.image.missing.message": (
         "The image '{name}' is missing at: {path}"
     ),
-    "ext.packed.title": "Packed images",
+    "ext.packed.title": "Packed resources",
     "ext.packed.message": (
-        "{count} image(s) are packed into the .blend file."
+        "{count} supported resource datablock(s) contain packed data in the .blend file."
+    ),
+    "ext.packed.unverifiable.title": "Packed resource inventory unverifiable",
+    "ext.packed.unverifiable.message": (
+        "The packed state of supported resource datablocks could not be inspected reliably."
     ),
     "ext.library.missing.title": "Linked Blender library missing",
     "ext.library.missing.message": (

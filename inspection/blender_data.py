@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 import os
 import platform as platform_module
+import re
 
 import bpy  # type: ignore
 from typing import Optional, Tuple, Any, cast, Mapping
@@ -49,13 +50,42 @@ class BlenderInspector:
         v = tuple(cast(Any, bpy.data.version))
         return f"{v[0]}.{v[1]}.{v[2]}"
 
-    def packed_images_count(self) -> int:
-        """Return the number of packed images."""
+    def packed_resources_count(self) -> Optional[int]:
+        """Count supported packed resource datablocks without modifying them.
+
+        A tiled image counts once when one or more tiles are packed. The
+        inventory is bounded to Images, Sounds, Fonts, Volumes and Libraries.
+        None means at least one required collection could not be inspected.
+        """
+        data = getattr(bpy, "data", None)
+        if data is None:
+            return None
+        collection_names = ("images", "sounds", "fonts", "volumes", "libraries")
         count = 0
-        for img in bpy.data.images:
-            if getattr(img, "packed_file", None) is not None:
-                count += 1
+        for collection_name in collection_names:
+            collection = getattr(data, collection_name, None)
+            if collection is None:
+                return None
+            try:
+                values = tuple(collection)
+                for item in values:
+                    packed = getattr(item, "packed_file", None) is not None
+                    if not packed and collection_name == "images":
+                        packed_files = getattr(item, "packed_files", ())
+                        packed = any(
+                            getattr(entry, "packed_file", None) is not None
+                            for entry in tuple(packed_files)
+                        )
+                    if packed:
+                        count += 1
+            except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, OSError):
+                return None
         return count
+
+    def packed_images_count(self) -> int:
+        """Backward-compatible alias retained for earlier adapters."""
+        value = self.packed_resources_count()
+        return value if value is not None else 0
 
     def render_engine(self) -> Optional[str]:
         if self._scene is None:
@@ -766,6 +796,135 @@ class BlenderInspector:
             for entry in collected.values()
         )
 
+    MAX_SEQUENCE_COVERAGE_FRAMES = 10000
+
+    def image_sequence_frame_coverage(self) -> Optional[Tuple[ResourceId, ...]]:
+        """Enumerate explicitly configured image-sequence frames conservatively.
+
+        Only a single contiguous '#' token and a positive ImageUser frame
+        duration are supported. Frame numbering is derived from the explicit
+        ImageUser frame_offset. Other filename conventions, missing metadata,
+        or an excessive duration are returned as unresolved resources so the
+        owning check can report UNVERIFIABLE rather than guessing.
+        """
+        collected = {}
+        try:
+            references = tuple(self._iter_scene_image_references() or ())
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, OSError):
+            return None
+
+        for node, image, reference in references:
+            if getattr(image, "source", "") != "SEQUENCE":
+                continue
+            if getattr(image, "packed_file", None) is not None:
+                continue
+
+            raw_template = getattr(image, "filepath", None)
+            image_user = getattr(node, "image_user", None)
+            reason = None
+            if not isinstance(raw_template, str) or not raw_template:
+                reason = "Image sequence filepath template is unavailable."
+            elif image_user is None:
+                reason = "Image sequence ImageUser is unavailable."
+
+            token_matches = list(re.finditer(r"#+", raw_template)) if not reason else []
+            if reason is None and len(token_matches) != 1:
+                reason = "Only one explicit contiguous '#' frame token is supported."
+
+            duration = None
+            frame_offset = None
+            if reason is None:
+                try:
+                    duration_value = getattr(image_user, "frame_duration", 0)
+                    if isinstance(duration_value, bool):
+                        raise TypeError
+                    duration = int(duration_value)
+                    offset_value = getattr(image_user, "frame_offset", 0)
+                    if isinstance(offset_value, bool):
+                        raise TypeError
+                    frame_offset = int(offset_value)
+                except (AttributeError, TypeError, ValueError, OverflowError, ReferenceError, RuntimeError):
+                    reason = "ImageUser frame duration or offset is unavailable."
+
+            if reason is None and (duration is None or duration <= 0):
+                # Image.frame_duration is read-only metadata and is an
+                # acceptable fallback only when the ImageUser has no duration.
+                try:
+                    fallback_duration = getattr(image, "frame_duration", 0)
+                    duration = int(fallback_duration) if not isinstance(fallback_duration, bool) else 0
+                except (TypeError, ValueError, OverflowError, ReferenceError, RuntimeError):
+                    duration = 0
+                if duration <= 0:
+                    reason = "Image sequence frame duration is not exposed."
+
+            if reason is None and duration > self.MAX_SEQUENCE_COVERAGE_FRAMES:
+                reason = (
+                    f"Image sequence duration {duration} exceeds the supported "
+                    f"coverage limit of {self.MAX_SEQUENCE_COVERAGE_FRAMES} frames."
+                )
+
+            image_name = getattr(image, "name", "<unnamed sequence>")
+            if reason is not None:
+                detail = f"Image sequence frame coverage unavailable: {reason}"
+                key = (self._image_identity(image), None, detail)
+                entry = collected.setdefault(
+                    key, {"image": image, "path": None, "references": [], "name": image_name}
+                )
+                if reference not in entry["references"]:
+                    entry["references"].append(ResourceReference(
+                        module=reference.module,
+                        owner_type=reference.owner_type,
+                        owner_name=reference.owner_name,
+                        node_name=reference.node_name,
+                        object_name=reference.object_name,
+                        resource_detail=detail,
+                    ))
+                continue
+
+            match = token_matches[0]
+            token_width = len(match.group(0))
+            first_frame = 1 + frame_offset
+            for frame_number in range(first_frame, first_frame + duration):
+                frame_text = f"{frame_number:0{token_width}d}"
+                frame_path = (
+                    raw_template[:match.start()] + frame_text + raw_template[match.end():]
+                )
+                key = (self._image_identity(image), frame_path)
+                entry = collected.setdefault(
+                    key,
+                    {
+                        "image": image,
+                        "path": frame_path,
+                        "references": [],
+                        "name": image_name,
+                        "frame_number": frame_number,
+                    },
+                )
+                frame_detail = f"Image sequence frame {frame_number}; configured duration={duration}."
+                frame_reference = ResourceReference(
+                    module=reference.module,
+                    owner_type=reference.owner_type,
+                    owner_name=reference.owner_name,
+                    node_name=reference.node_name,
+                    object_name=reference.object_name,
+                    resource_detail=frame_detail,
+                )
+                if frame_reference not in entry["references"]:
+                    entry["references"].append(frame_reference)
+
+        return tuple(
+            ResourceId(
+                kind=ResourceKind.IMAGE_SEQUENCE,
+                name=(
+                    f"{entry['name']} [frame {entry.get('frame_number')}]"
+                    if entry.get("frame_number") is not None else entry["name"]
+                ),
+                file_path=entry["path"],
+                references=tuple(entry["references"]),
+            )
+            for entry in collected.values()
+        )
+
     @staticmethod
     def _movie_clip_identity(clip) -> int:
         return BlenderInspector._image_identity(clip)
@@ -1148,7 +1307,399 @@ class BlenderInspector:
             return None
         return tuple(resources)
 
-    def sounds(self) -> Tuple[ResourceId, ...]: return ()
-    def fonts(self) -> Tuple[ResourceId, ...]: return ()
-    def volumes(self) -> Tuple[ResourceId, ...]: return ()
-    def caches(self) -> Tuple[ResourceId, ...]: return ()
+    @staticmethod
+    def _add_resource_reference(collected, resource, reference, *, kind, path, detail=None):
+        identity = BlenderInspector._resource_identity(resource)
+        entry = collected.setdefault(
+            identity,
+            {
+                "resource": resource,
+                "kind": kind,
+                "path": path,
+                "references": [],
+                "detail": detail,
+            },
+        )
+        if entry["path"] is None and path is not None:
+            entry["path"] = path
+        if detail and not entry.get("detail"):
+            entry["detail"] = detail
+        if reference not in entry["references"]:
+            entry["references"].append(reference)
+
+    def sounds(self) -> Optional[Tuple[ResourceId, ...]]:
+        """Return external sounds referenced by visible Speakers and Sound strips.
+
+        Blender 4.5+ exposes recursively nested sequencer strips through
+        ``strips_all``; the deprecated ``sequences_all`` name is retained as a
+        compatibility fallback. Muted strips and packed Sound datablocks are
+        not external dependencies.
+        """
+        if self._scene is None:
+            return ()
+        try:
+            collected = {}
+
+            def add_sound(sound, *, owner_type, owner_name, object_name=None, detail=None):
+                if sound is None or getattr(sound, "packed_file", None) is not None:
+                    return
+                filepath = getattr(sound, "filepath", None)
+                if filepath is not None and not isinstance(filepath, str):
+                    raise TypeError("Sound filepath is not a string")
+                reference = ResourceReference(
+                    module="scene",
+                    owner_type=owner_type,
+                    owner_name=owner_name or "<unnamed sound owner>",
+                    object_name=object_name,
+                    resource_detail=detail or "Sound.filepath external resource",
+                )
+                self._add_resource_reference(
+                    collected, sound, reference,
+                    kind=ResourceKind.SOUND, path=filepath or None,
+                )
+
+            objects = tuple(getattr(self._scene, "objects", ()))
+            for obj in objects:
+                if bool(getattr(obj, "hide_render", False)):
+                    continue
+                if getattr(obj, "type", None) != "SPEAKER":
+                    continue
+                speaker = getattr(obj, "data", None)
+                if speaker is None:
+                    return None
+                if bool(getattr(speaker, "muted", False)):
+                    continue
+                sound = getattr(speaker, "sound", None)
+                add_sound(
+                    sound,
+                    owner_type="speaker_object",
+                    owner_name=getattr(obj, "name", "<unnamed speaker>"),
+                    object_name=getattr(obj, "name", None),
+                    detail="Speaker.sound external resource",
+                )
+
+            sequence_editor = getattr(self._scene, "sequence_editor", None)
+            if sequence_editor is not None:
+                strips = getattr(sequence_editor, "strips_all", None)
+                if strips is None:
+                    strips = getattr(sequence_editor, "sequences_all", None)
+                if strips is None:
+                    # A Sequence Editor exists but its strip inventory cannot be
+                    # inspected. Do not silently claim its audio dependencies are absent.
+                    return None
+                for strip in tuple(strips):
+                    if getattr(strip, "type", None) != "SOUND":
+                        continue
+                    if bool(getattr(strip, "mute", False)):
+                        continue
+                    sound = getattr(strip, "sound", None)
+                    if sound is None:
+                        return None
+                    add_sound(
+                        sound,
+                        owner_type="sequencer_sound_strip",
+                        owner_name=getattr(strip, "name", "<unnamed sound strip>"),
+                        detail="SoundStrip.sound external resource",
+                    )
+
+            return tuple(
+                ResourceId(
+                    kind=entry["kind"],
+                    name=getattr(entry["resource"], "name", "<unnamed sound>"),
+                    file_path=entry["path"],
+                    references=tuple(entry["references"]),
+                )
+                for entry in collected.values()
+            )
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, OSError):
+            return None
+
+    def fonts(self) -> Optional[Tuple[ResourceId, ...]]:
+        """Return externally referenced fonts on visible Text objects.
+
+        Empty-path built-in fonts are not treated as external dependencies;
+        packed fonts are handled by EXT-003.
+        """
+        if self._scene is None:
+            return ()
+        try:
+            objects = tuple(getattr(self._scene, "objects", ()))
+            collected = {}
+            font_slots = ("font", "font_bold", "font_italic", "font_bold_italic")
+            for obj in objects:
+                if bool(getattr(obj, "hide_render", False)):
+                    continue
+                if getattr(obj, "type", None) != "FONT":
+                    continue
+                curve = getattr(obj, "data", None)
+                if curve is None:
+                    return None
+                for slot_name in font_slots:
+                    font = getattr(curve, slot_name, None)
+                    if font is None or getattr(font, "packed_file", None) is not None:
+                        continue
+                    filepath = getattr(font, "filepath", None)
+                    if filepath is not None and not isinstance(filepath, str):
+                        return None
+                    # A blank font filepath is the public API representation
+                    # for an internal/built-in font; no external path is exposed.
+                    if not filepath:
+                        continue
+                    reference = ResourceReference(
+                        module="scene", owner_type="text_object_font",
+                        owner_name=getattr(obj, "name", "<unnamed text object>"),
+                        object_name=getattr(obj, "name", None),
+                        resource_detail=f"TextCurve.{slot_name}",
+                    )
+                    self._add_resource_reference(
+                        collected, font, reference, kind=ResourceKind.FONT,
+                        path=filepath,
+                    )
+            return tuple(
+                ResourceId(
+                    kind=entry["kind"],
+                    name=getattr(entry["resource"], "name", "<unnamed font>"),
+                    file_path=entry["path"],
+                    references=tuple(entry["references"]),
+                )
+                for entry in collected.values()
+            )
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, OSError):
+            return None
+
+    def caches(self) -> Optional[Tuple[ResourceId, ...]]:
+        """Return supported external cache and simulation paths in the scene.
+
+        Supported references include CacheFile datablocks on visible modifiers
+        and constraints, explicitly baked external PointCache entries on
+        modifiers, Dynamic Paint surfaces, particle systems and Rigid Body
+        World, plus baked Fluid Domain cache directories. Unsupported cache
+        sequences are retained as unresolved resources rather than tested as a
+        single file. Nested graphs and unexposed simulation caches remain out
+        of scope.
+        """
+        if self._scene is None:
+            return ()
+        try:
+            objects = tuple(getattr(self._scene, "objects", ()))
+            collected = {}
+
+            def add_cache(
+                cache, *, owner_type, owner_name, object_name, path_kind,
+                force_unresolved=False, unresolved_reason=None,
+            ):
+                if cache is None:
+                    return
+                filepath = getattr(cache, "filepath", None)
+                if filepath is not None and not isinstance(filepath, str):
+                    raise TypeError("Cache filepath is not a string")
+                detail = f"cache_path_type={path_kind}"
+                if force_unresolved:
+                    detail += "; " + (unresolved_reason or "cache state is not observable")
+                    filepath = None
+                else:
+                    is_sequence = getattr(cache, "is_sequence", False)
+                    if is_sequence is True or (isinstance(filepath, str) and "#" in filepath):
+                        detail += "; cache sequence is not expanded by EXT-008"
+                        filepath = None
+                reference = ResourceReference(
+                    module="scene", owner_type=owner_type, owner_name=owner_name,
+                    object_name=object_name, resource_detail=detail,
+                )
+                self._add_resource_reference(
+                    collected, cache, reference, kind=ResourceKind.CACHE,
+                    path=filepath or None, detail=detail,
+                )
+
+            def add_point_cache(point_cache, *, owner_type, owner_name, object_name):
+                if point_cache is None:
+                    return
+                baked = getattr(point_cache, "is_baked", None)
+                if baked is False:
+                    return
+                if baked is not True:
+                    # An exposed cache owner with unreadable bake state is
+                    # retained as UNVERIFIABLE instead of silently ignored.
+                    if baked is False:
+                        return
+                    add_cache(
+                        point_cache, owner_type=owner_type, owner_name=owner_name,
+                        object_name=object_name, path_kind="directory",
+                        force_unresolved=True,
+                        unresolved_reason="cache bake state is not observable",
+                    )
+                    return
+
+                use_disk_cache = getattr(point_cache, "use_disk_cache", None)
+                use_external = getattr(point_cache, "use_external", None)
+                if use_disk_cache is False and use_external is False:
+                    # A baked cache stored in the .blend file is not an
+                    # external filesystem dependency.
+                    return
+                if use_disk_cache is not True and use_external is not True:
+                    add_cache(
+                        point_cache, owner_type=owner_type, owner_name=owner_name,
+                        object_name=object_name, path_kind="directory",
+                        force_unresolved=True,
+                        unresolved_reason="cache storage mode is not observable",
+                    )
+                    return
+                add_cache(
+                    point_cache, owner_type=owner_type, owner_name=owner_name,
+                    object_name=object_name, path_kind="directory",
+                )
+
+            def add_fluid_domain_cache(domain_settings, *, modifier_name, object_name):
+                cache_directory = getattr(domain_settings, "cache_directory", None)
+                if cache_directory is None:
+                    return
+                if not isinstance(cache_directory, str):
+                    raise TypeError("Fluid cache_directory is not a string")
+                baked_any = getattr(domain_settings, "has_cache_baked_any", None)
+                if baked_any is False:
+                    return
+                if baked_any is True:
+                    detail = "cache_path_type=directory; fluid_cache_baked=true"
+                    path = cache_directory or None
+                else:
+                    detail = "cache_path_type=directory; fluid_cache_bake_state_unverifiable"
+                    path = None
+                reference = ResourceReference(
+                    module="scene", owner_type="fluid_domain_cache_directory",
+                    owner_name=modifier_name, object_name=object_name,
+                    resource_detail=detail,
+                )
+                self._add_resource_reference(
+                    collected, domain_settings, reference,
+                    kind=ResourceKind.CACHE, path=path, detail=detail,
+                )
+
+            for obj in objects:
+                if bool(getattr(obj, "hide_render", False)):
+                    continue
+                object_name = getattr(obj, "name", "<unnamed object>")
+                for modifier in tuple(getattr(obj, "modifiers", ())):
+                    if getattr(modifier, "show_render", True) is False:
+                        continue
+                    modifier_name = getattr(modifier, "name", "<unnamed modifier>")
+                    cache_file = getattr(modifier, "cache_file", None)
+                    if cache_file is not None:
+                        add_cache(
+                            cache_file, owner_type="modifier_cache_file",
+                            owner_name=modifier_name, object_name=object_name,
+                            path_kind="file",
+                        )
+
+                    domain_settings = getattr(modifier, "domain_settings", None)
+                    if domain_settings is not None:
+                        add_fluid_domain_cache(
+                            domain_settings, modifier_name=modifier_name,
+                            object_name=object_name,
+                        )
+
+                    for owner in (modifier, domain_settings):
+                        if owner is None:
+                            continue
+                        point_cache = getattr(owner, "point_cache", None)
+                        add_point_cache(
+                            point_cache, owner_type="baked_point_cache",
+                            owner_name=modifier_name, object_name=object_name,
+                        )
+
+                    canvas_settings = getattr(modifier, "canvas_settings", None)
+                    if canvas_settings is not None:
+                        surfaces = getattr(canvas_settings, "canvas_surfaces", None)
+                        if surfaces is None:
+                            return None
+                        for surface in tuple(surfaces):
+                            if getattr(surface, "is_active", True) is False:
+                                continue
+                            add_point_cache(
+                                getattr(surface, "point_cache", None),
+                                owner_type="dynamic_paint_surface_point_cache",
+                                owner_name=getattr(surface, "name", modifier_name),
+                                object_name=object_name,
+                            )
+
+                for constraint in tuple(getattr(obj, "constraints", ())):
+                    if bool(getattr(constraint, "mute", False)):
+                        continue
+                    cache_file = getattr(constraint, "cache_file", None)
+                    if cache_file is not None:
+                        add_cache(
+                            cache_file, owner_type="constraint_cache_file",
+                            owner_name=getattr(constraint, "name", "<unnamed constraint>"),
+                            object_name=object_name, path_kind="file",
+                        )
+
+                for particle_system in tuple(getattr(obj, "particle_systems", ())):
+                    add_point_cache(
+                        getattr(particle_system, "point_cache", None),
+                        owner_type="baked_particle_point_cache",
+                        owner_name=getattr(particle_system, "name", "<unnamed particle system>"),
+                        object_name=object_name,
+                    )
+
+            rigid_body_world = getattr(self._scene, "rigidbody_world", None)
+            if rigid_body_world is not None and bool(getattr(rigid_body_world, "enabled", True)):
+                add_point_cache(
+                    getattr(rigid_body_world, "point_cache", None),
+                    owner_type="rigid_body_world_point_cache",
+                    owner_name="Rigid Body World", object_name=None,
+                )
+
+            return tuple(
+                ResourceId(
+                    kind=entry["kind"],
+                    name=getattr(entry["resource"], "name", "<unnamed cache>"),
+                    file_path=entry["path"],
+                    references=tuple(entry["references"]),
+                )
+                for entry in collected.values()
+            )
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, OSError):
+            return None
+
+    def volumes(self) -> Optional[Tuple[ResourceId, ...]]:
+        """Return external Volume datablocks assigned to visible Volume objects."""
+        if self._scene is None:
+            return ()
+        try:
+            objects = tuple(getattr(self._scene, "objects", ()))
+            collected = {}
+            for obj in objects:
+                if bool(getattr(obj, "hide_render", False)):
+                    continue
+                if getattr(obj, "type", None) != "VOLUME":
+                    continue
+                volume = getattr(obj, "data", None)
+                if volume is None or getattr(volume, "packed_file", None) is not None:
+                    continue
+                filepath = getattr(volume, "filepath", None)
+                if filepath is not None and not isinstance(filepath, str):
+                    return None
+                detail = "Volume.filepath"
+                if bool(getattr(volume, "is_sequence", False)) or (isinstance(filepath, str) and "#" in filepath):
+                    detail = "Volume sequence path is not expanded within EXT-009."
+                    filepath = None
+                reference = ResourceReference(
+                    module="scene", owner_type="volume_object",
+                    owner_name=getattr(obj, "name", "<unnamed volume object>"),
+                    object_name=getattr(obj, "name", None),
+                    resource_detail=detail,
+                )
+                self._add_resource_reference(
+                    collected, volume, reference, kind=ResourceKind.VOLUME,
+                    path=filepath or None, detail=detail,
+                )
+            return tuple(
+                ResourceId(
+                    kind=entry["kind"],
+                    name=getattr(entry["resource"], "name", "<unnamed volume>"),
+                    file_path=entry["path"],
+                    references=tuple(entry["references"]),
+                )
+                for entry in collected.values()
+            )
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, OSError):
+            return None

@@ -4,39 +4,49 @@
 
 Render Delivery Check audits `.blend` projects before they are sent to another workstation or render farm. It reports observable project, output, scene, compositor, dependency, and environment conditions. RDC does not modify the project or attempt repairs.
 
-## Current build: 1.0.11
+## Current build: 1.0.12
 
-The registry contains **33 checks**: all 19 MVP checks and 14 additional 1.0 checks. Wave A added eight Render Output and Scene & Camera checks. Wave B adds three Environment checks. Eight additional 1.0 checks remain, and nine 1.x checks remain deferred by the Revision 3 catalog.
+The Revision 3 catalog contains **50 checks**. Build 1.0.12 registers **38 checks**: all 19 MVP checks and 19 additional 1.0 checks. Three additional 1.0 checks remain for Compositor Wave D (`RDC-COMP-004` through `RDC-COMP-006`). Nine checks remain deferred to 1.x by the catalog.
 
-### Read-only design
+## Read-only design
 
 - UI state is held in Python runtime memory through custom RNA getters/setters; RDC does not attach a persistent `PropertyGroup` or `PointerProperty` to Scene or WindowManager.
 - Audit execution does not write to Blender datablocks or project files.
-- No repair operations, render/bake operators, subprocesses, network calls, temporary files, or write probes are used.
-- Filesystem existence, metadata access, path resolution, and target-machine availability are kept as distinct observations.
+- No repair operations, render/bake operators, subprocesses, network calls, temporary files, directory creation, or write probes are used.
+- Filesystem existence, metadata access, path resolution, and target-machine availability are separate observations.
+- Checks collect evidence and default severity without receiving the selected profile. Profile policy is applied downstream.
 
-### Profiles
+## Profiles
 
 - **Local Workstation**
 - **Network Render Farm**
 - **Portable Project**
 
-Checks produce evidence and default severity without receiving profile context. Profile policy is applied downstream.
+Local evidence is never treated as proof that a resource, engine, OCIO configuration, GPU, or backend is available on an unknown target worker.
 
 ## Implemented diagnostic modules
 
-- **Project (`PROJ`):** saved state, filepath form, saved project path availability, and project-root context for Blender-relative paths.
+- **Project (`PROJ`):** saved state, filepath form, saved project path availability, and Blender-relative project-root context.
 - **Render Output (`OUT`):** output path configuration/type, output directory availability, core image format settings, output location relative to project root, filename pattern, frame step/FPS/numbering semantics, and extension consistency.
-- **Scene & Camera (`SCENE`):** active scene, active camera, camera object/data/direct render visibility, configured render engine, frame start/end range, view-layer inventory, and basic resolution sanity.
+- **Scene & Camera (`SCENE`):** active scene, active camera, camera object/data/direct render visibility, configured render engine, frame range, view-layer inventory, and resolution sanity.
 - **Compositor (`COMP`):** enabled state, version-specific node-tree availability, and Composite output presence.
-- **External Dependencies (`EXT`):** active-scene image files/UDIM tiles, linked libraries, packed image state, bounded resource usage classification, MovieClip/movie availability, and current-frame Image Sequence availability.
+- **External Dependencies (`EXT`):** active-scene image files/UDIM tiles, linked libraries, packed resource state, bounded resource usage classification, MovieClip availability, current-frame Image Sequence availability, Sound files, font files, selected cache/simulation paths, Volume files, and bounded Image Sequence frame coverage.
 - **Environment (`ENV`):** saved-file Blender version/build, conservatively observable local render-engine availability, OCIO configuration context, local platform context, and color-management settings context.
+
+## External Dependencies Wave C scope
+
+- `RDC-EXT-006` inventories external Sound datablocks referenced by visible Speaker objects and unmuted Sound strips in the active scene's supported Sequencer strip inventory. Packed sounds are handled by `RDC-EXT-003`. Video strips are not checked for audio/video resource completeness by this check.
+- `RDC-EXT-007` inventories external font datablocks used by visible Text objects through regular, bold, italic, and bold-italic font slots. Empty-path built-in fonts and packed fonts are not treated as external files.
+- `RDC-EXT-008` inspects supported CacheFile references on visible modifiers and non-muted constraints, explicitly baked external PointCache entries, active Dynamic Paint surface caches, particle caches, enabled Rigid Body World point cache, and baked Fluid Domain cache directories. Cache sequences, unknown bake/storage states, nested graphs, and unsupported simulation owners are not guessed; they become `UNVERIFIABLE` or remain out of scope.
+- `RDC-EXT-009` inventories external Volume datablocks assigned to visible Volume objects. Packed volumes are excluded. Volume sequences are not expanded and remain `UNVERIFIABLE` within this check.
+- `RDC-EXT-011` expands one explicit contiguous `#` filename token using a readable ImageUser duration and frame offset, with a maximum of 10,000 frames. Unsupported templates, missing metadata, and excessive ranges are `UNVERIFIABLE` rather than guessed.
+- Inventory is derived from supported active-scene references, not from every datablock in `bpy.data`. Duplicate datablocks/files are consolidated while preserving source references.
 
 ## Wave A semantics
 
-- `RDC-OUT-005` compares normalized output-directory and project-root path structure. It does not traverse symlink targets and does not test write access.
+- `RDC-OUT-005` compares normalized output-directory and project-root path structure. It does not traverse symlink targets or test write access.
 - `RDC-OUT-006` reports filename components and explicit frame-padding markers. Without `#`, it distinguishes movie containers from image-sequence output when `is_movie_format` is available; otherwise numbering semantics remain unknown. Paths ending with a separator have no filename component.
-- `RDC-OUT-007` owns frame step, FPS, FPS base, and numbering semantics. `RDC-SCENE-005` alone owns frame start/end validation. Zero frame step or unreadable numbering semantics are reported as `UNVERIFIABLE`, not guessed.
+- `RDC-OUT-007` owns frame step, FPS, FPS base, and numbering semantics. `RDC-SCENE-005` alone owns frame start/end validation.
 - `RDC-OUT-008` compares an explicit filename suffix with Blender's resolved output extension. No explicit suffix is not automatically a mismatch.
 - `RDC-SCENE-004` reports the configured engine only; it does not claim local or target-machine support.
 - `RDC-SCENE-006` inspects view-layer inventory. Malformed/unreadable inventory is `UNVERIFIABLE`.
@@ -44,10 +54,9 @@ Checks produce evidence and default severity without receiving profile context. 
 
 ## Wave B semantics
 
-- `RDC-ENV-003` inspects only the documented `BLENDER_OCIO` and `OCIO` override variables and locally exposed OCIO configuration metadata. Environment variables are treated as override candidates unless Blender exposes the loaded configuration source. The code does not persist raw OCIO paths in findings. A locally present path does not prove target availability.
-- Blender documents `BLENDER_OCIO` as the Blender-specific override and `OCIO` as the shared OpenColorIO override. If the active configuration source is not exposed by the running Blender API, RDC reports the source as `UNVERIFIABLE` rather than assuming the bundled configuration. On Blender versions exposing `bpy.data.colorspace` load metadata, RDC may report the locally loaded source and load/fallback status.
-- `RDC-ENV-004` reports local OS, release, machine architecture, and Blender build platform where exposed. It does not collect hostname/user identity or infer target-worker compatibility.
-- `RDC-ENV-005` reports configured display device, view transform, look, exposure, gamma, and optional curve-mapping state. Enum recognition uses only the current Blender process's public RNA enum metadata. Missing introspection is unknown/`UNVERIFIABLE`, not an unrecognized identifier. Local recognition does not prove target compatibility.
+- `RDC-ENV-003` inspects documented OCIO override variables and locally exposed configuration metadata. Raw OCIO paths are not persisted in findings; local presence does not prove target availability.
+- `RDC-ENV-004` reports local OS, release, architecture, and Blender build platform where exposed. It does not collect hostname/user identity or infer target-worker compatibility.
+- `RDC-ENV-005` reports configured display device, view transform, look, exposure, gamma, and optional curve-mapping state. Enum recognition uses only current-process public RNA metadata. Missing introspection is unknown/`UNVERIFIABLE`, not an unrecognized identifier.
 
 ## Installation
 
@@ -58,17 +67,17 @@ Checks produce evidence and default severity without receiving profile context. 
 
 ## Development and testing
 
-The extension uses only Blender's Python API and the Python standard library. Run unit tests with:
+The extension uses Blender's Python API and the Python standard library. Run unit tests with:
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-For the installed Blender runtime check, run `tools/blender_p1_9_environment_wave_b_smoke_test.py` as the first command in the Python Console after reopening a saved, clean `.blend` file. See `INSTALL_AND_TEST_1.0.11.md`.
+For the installed Blender runtime check, run `tools/blender_p1_11_external_wave_c_smoke_test.py` as the first command in the Python Console after reopening a saved, clean `.blend` file. See `INSTALL_AND_TEST_1.0.12.md`.
 
 ## Compatibility
 
-Target versions are Blender 4.5 LTS, 5.2 LTS, and 5.3. The user has verified the previous 1.0.10 Wave A build in Blender 5.2.3 LTS. The 1.0.11 Environment Wave B checks require the supplied runtime smoke test before being marked runtime-verified. Blender 4.5 LTS and Blender 5.3 remain unverified for this build. Compatibility must not be claimed until the current build passes runtime testing on each target version.
+Target versions are Blender 4.5 LTS, 5.2 LTS, and 5.3. The user has runtime-verified build 1.0.11 in Blender 5.2.3 LTS. Build 1.0.12 has not yet been user-run in Blender. Blender 4.5 LTS and Blender 5.3 remain unverified for this build. Compatibility must not be claimed until the current build passes runtime testing on each target version.
 
 ## License
 
