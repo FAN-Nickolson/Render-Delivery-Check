@@ -50,6 +50,7 @@ RDC_OUT_005 = "RDC-OUT-005"  # Output path outside project root
 RDC_OUT_006 = "RDC-OUT-006"  # Output filename pattern
 RDC_OUT_007 = "RDC-OUT-007"  # Output frame sequencing settings
 RDC_OUT_008 = "RDC-OUT-008"  # Output extension consistency
+RDC_OUT_009 = "RDC-OUT-009"  # Format-specific output constraints
 
 # --- MVP Checks: SCENE & CAMERA ---
 RDC_SCENE_001 = "RDC-SCENE-001"  # Active scene available
@@ -100,6 +101,11 @@ ADDITIONAL_1_0_CHECK_IDS = frozenset({
     RDC_ENV_003, RDC_ENV_004, RDC_ENV_005,
     RDC_COMP_004, RDC_COMP_005, RDC_COMP_006,
     RDC_EXT_006, RDC_EXT_007, RDC_EXT_008, RDC_EXT_009, RDC_EXT_011,
+})
+
+# First implemented 1.x check. Keep separate from the frozen 1.0 catalog set.
+ADDITIONAL_1_X_CHECK_IDS = frozenset({
+    RDC_OUT_009,
 })
 
 # The MVP catalog is the mandatory first usable diagnostic core. Keep this

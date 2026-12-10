@@ -306,22 +306,70 @@ class BlenderInspector:
             return None
 
     def output_format_settings(self):
-        """Read core render output format settings exposed by ImageFormatSettings."""
+        """Read output-format settings and exposed RNA metadata without mutation."""
         render = getattr(self._scene, "render", None)
         settings = getattr(render, "image_settings", None)
         if settings is None:
             return None
+
         values = {}
-        for name in (
-            "file_format", "color_mode", "color_depth", "compression",
-            "quality", "exr_codec", "color_management",
-        ):
+        image_names = (
+            "media_type", "file_format", "color_mode", "color_depth",
+            "compression", "quality", "exr_codec", "color_management",
+            "use_cineon_log", "cineon_black", "cineon_white",
+            "cineon_gamma", "views_format", "has_linear_colorspace",
+        )
+        for name in image_names:
             try:
                 value = getattr(settings, name)
             except (AttributeError, ReferenceError, RuntimeError, TypeError):
                 continue
             if isinstance(value, (str, int, float, bool)) or value is None:
                 values[name] = value
+
+            # Runtime enum identifiers are authoritative for the current Blender build.
+            try:
+                prop = settings.bl_rna.properties.get(name)
+                if prop is not None and prop.type == "ENUM":
+                    values[name + "_enum_items"] = tuple(
+                        item.identifier for item in prop.enum_items
+                    )
+            except (AttributeError, ReferenceError, RuntimeError, TypeError):
+                pass
+
+        # FFmpeg settings live on RenderSettings, not ImageFormatSettings.
+        try:
+            ffmpeg = getattr(render, "ffmpeg", None)
+        except (AttributeError, ReferenceError, RuntimeError, TypeError):
+            ffmpeg = None
+        if ffmpeg is not None:
+            ffmpeg_names = (
+                "format", "codec", "audio_codec", "video_bitrate",
+                "minrate", "maxrate", "muxrate", "gopsize",
+                "max_b_frames", "use_max_b_frames", "buffersize",
+                "packetsize", "constant_rate_factor",
+                "custom_constant_rate_factor", "ffmpeg_preset",
+                "ffmpeg_prores_profile", "use_autosplit",
+                "use_lossless_output", "audio_bitrate", "audio_volume",
+                "audio_mixrate", "audio_channels",
+            )
+            for name in ffmpeg_names:
+                try:
+                    value = getattr(ffmpeg, name)
+                except (AttributeError, ReferenceError, RuntimeError, TypeError):
+                    continue
+                key = "ffmpeg_" + name
+                if isinstance(value, (str, int, float, bool)) or value is None:
+                    values[key] = value
+                try:
+                    prop = ffmpeg.bl_rna.properties.get(name)
+                    if prop is not None and prop.type == "ENUM":
+                        values[key + "_enum_items"] = tuple(
+                            item.identifier for item in prop.enum_items
+                        )
+                except (AttributeError, ReferenceError, RuntimeError, TypeError):
+                    pass
+
         return values or None
 
     def output_path(self) -> str:

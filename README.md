@@ -4,9 +4,9 @@
 
 Render Delivery Check audits `.blend` projects before they are sent to another workstation or render farm. It reports observable project, output, scene, compositor, dependency, and environment conditions. RDC does not modify the project or attempt repairs.
 
-## Current build: 1.0.14
+## Current build: 1.1.0
 
-The Revision 3 catalog contains **50 checks**. Build 1.0.14 registers **41 checks**: all 19 MVP checks and all 22 additional 1.0 checks. The three Compositor Wave D checks (`RDC-COMP-004` through `RDC-COMP-006`) are now implemented and registered. Nine checks remain deferred to 1.x by the catalog.
+The Revision 3 catalog contains **50 checks**. Build 1.1.0 registers **42 checks**: 19 MVP, 22 additional 1.0, and the first additional 1.x check (`RDC-OUT-009`). Eight checks remain deferred to later 1.x work.
 
 ## Read-only design
 
@@ -27,7 +27,7 @@ Local evidence is never treated as proof that a resource, engine, OCIO configura
 ## Implemented diagnostic modules
 
 - **Project (`PROJ`):** saved state, filepath form, saved project path availability, and Blender-relative project-root context.
-- **Render Output (`OUT`):** output path configuration/type, output directory availability, core image format settings, output location relative to project root, filename pattern, frame step/FPS/numbering semantics, and extension consistency.
+- **Render Output (`OUT`):** output path configuration/type, output directory availability, core image format settings, format-specific media/format constraints, FFmpeg stream settings, output location relative to project root, filename pattern, frame step/FPS/numbering semantics, and extension consistency.
 - **Scene & Camera (`SCENE`):** active scene, active camera, camera object/data/direct render visibility, configured render engine, frame range, view-layer inventory, and resolution sanity.
 - **Compositor (`COMP`):** enabled state, version-specific node-tree availability, Composite output presence, Render Layers source inspection, bounded output-chain connectivity, and Composite output node state.
 - **External Dependencies (`EXT`):** active-scene image files/UDIM tiles, linked libraries, packed resource state, bounded resource usage classification, MovieClip availability, current-frame Image Sequence availability, Sound files, font files, selected cache/simulation paths, Volume files, and bounded Image Sequence frame coverage.
@@ -39,6 +39,13 @@ Local evidence is never treated as proof that a resource, engine, OCIO configura
 - `RDC-COMP-005` performs a bounded upstream traversal from active Composite outputs (maximum 256 visited nodes and 64 levels). Disconnected output inputs and muted upstream nodes are warnings; unreadable or over-limit graphs are `UNVERIFIABLE`.
 - `RDC-COMP-006` inspects legacy Composite mute state and Blender 5.x NodeGroupOutput active-output state where exposed. Unknown state is not guessed.
 - The compositor checks do not duplicate external-file findings owned by `RDC-EXT-*`, and do not modify compositor nodes, links, or scene settings. `RDC-COMP-007` remains deferred to 1.x.
+
+## Output Constraints Wave E scope
+
+- `RDC-OUT-009` reads the active media type, file format, current Blender RNA enum identifiers, and FFmpeg container/codec settings where video output is selected.
+- It detects media-type/file-format conflicts, FFmpeg minimum bitrate greater than maximum bitrate (when both are positive), and an FFmpeg configuration with both video and audio streams disabled.
+- It recognizes audio-only and video-only FFmpeg output as valid configurations. It does not guess container/codec compatibility, codec-specific CRF ranges, or format-specific color-depth compatibility.
+- It does not render, encode, write files, or modify output settings.
 
 ## External Dependencies Wave C scope
 
@@ -80,11 +87,11 @@ The extension uses Blender's Python API and the Python standard library. Run uni
 python -m unittest discover -s tests -v
 ```
 
-For the installed Blender runtime check, run `tools/blender_p1_12_compositor_wave_d_smoke_test.py` as the first command in the Python Console after reopening a saved, clean `.blend` file. See `INSTALL_AND_TEST_1.0.14.md`.
+For the installed Blender runtime check, run `tools/blender_p1_13_output_constraints_smoke_test.py` in the Python Console after reopening a saved, clean `.blend` file. See `INSTALL_AND_TEST_1.1.0.md`.
 
 ## Compatibility
 
-Target versions are Blender 4.5 LTS, 5.2 LTS, and 5.3. Build 1.0.12 Wave C was runtime-verified by the user in Blender 5.2.3 LTS. Build 1.0.14 Wave D requires a new full-registry runtime smoke test. Blender 4.5 LTS and Blender 5.3 remain unverified for build 1.0.14. Compatibility must not be claimed until the current build passes runtime testing on each target version.
+Target versions are Blender 4.5 LTS, 5.2 LTS, and 5.3. Build 1.0.12 Wave C was runtime-verified by the user in Blender 5.2.3 LTS. Build 1.1.0 requires a full 42-check runtime smoke test in Blender 5.2.3 LTS. Blender 4.5 LTS and Blender 5.3 remain unverified for build 1.1.0. Compatibility must not be claimed until the current build passes runtime testing on each target version.
 
 ## License
 

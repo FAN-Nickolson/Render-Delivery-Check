@@ -257,6 +257,189 @@ def check_output_format_configuration(ctx: CheckContext) -> CheckOutcome:
 
 
 @read_only_check
+@mark_check(ids.RDC_OUT_009)
+def check_format_specific_output_constraints(ctx: CheckContext) -> CheckOutcome:
+    """OUT-009: Validate observable media/format and FFmpeg stream constraints."""
+    getter = getattr(ctx.blender, "output_format_settings", None)
+    settings = getter() if callable(getter) else None
+    required = ("media_type", "file_format")
+    if not isinstance(settings, Mapping) or any(
+        not isinstance(settings.get(key), str) or not settings.get(key).strip()
+        for key in required
+    ):
+        finding = DiagnosticFinding(
+            check_id=ids.RDC_OUT_009,
+            title_key="out.constraints.unverifiable.title",
+            message_key="out.constraints.unverifiable.message",
+            message_args={"reason": "media_type_or_file_format_unavailable"},
+            default_severity=Severity.WARNING,
+            confidence=Confidence.LOW,
+            source_context=_output_source(ctx, "Scene.render.image_settings.media_type/file_format"),
+            evidence=make_evidence(
+                "output_format_constraints_unverifiable",
+                required_settings_available=False,
+                available_setting_names=sorted(str(key) for key in settings) if isinstance(settings, Mapping) else [],
+            ),
+            recommendation_key="recommendation.verify_output_format_constraints",
+        )
+        return CheckOutcome.unverifiable([finding])
+
+    media_type = settings["media_type"]
+    file_format = settings["file_format"]
+    findings = []
+    unverifiable = False
+
+    # These pairings follow Blender's explicit media-type/file-format identities.
+    expected_formats = {
+        "IMAGE": None,
+        "MULTI_LAYER_IMAGE": "OPEN_EXR_MULTILAYER",
+        "VIDEO": "FFMPEG",
+    }
+    media_items = settings.get("media_type_enum_items")
+    format_items = settings.get("file_format_enum_items")
+    if isinstance(media_items, (tuple, list)) and media_type not in media_items:
+        findings.append(DiagnosticFinding(
+            check_id=ids.RDC_OUT_009,
+            title_key="out.constraints.enum_unrecognized.title",
+            message_key="out.constraints.enum_unrecognized.message",
+            message_args={"setting": "media_type", "value": media_type},
+            default_severity=Severity.WARNING,
+            confidence=Confidence.HIGH,
+            source_context=_output_source(ctx, "Scene.render.image_settings.media_type"),
+            evidence=make_evidence("output_media_type_not_in_runtime_enum", media_type=media_type, available_values=tuple(media_items)),
+            recommendation_key="recommendation.verify_output_format_constraints",
+        ))
+    elif not isinstance(media_items, (tuple, list)):
+        unverifiable = True
+
+    if isinstance(format_items, (tuple, list)) and file_format not in format_items:
+        findings.append(DiagnosticFinding(
+            check_id=ids.RDC_OUT_009,
+            title_key="out.constraints.enum_unrecognized.title",
+            message_key="out.constraints.enum_unrecognized.message",
+            message_args={"setting": "file_format", "value": file_format},
+            default_severity=Severity.WARNING,
+            confidence=Confidence.HIGH,
+            source_context=_output_source(ctx, "Scene.render.image_settings.file_format"),
+            evidence=make_evidence("output_file_format_not_in_runtime_enum", file_format=file_format, available_values=tuple(format_items)),
+            recommendation_key="recommendation.verify_output_format_constraints",
+        ))
+    elif not isinstance(format_items, (tuple, list)):
+        unverifiable = True
+
+    if media_type in expected_formats and isinstance(format_items, (tuple, list)) and file_format in format_items:
+        expected = expected_formats[media_type]
+        mismatch = (
+            (media_type == "VIDEO" and file_format != "FFMPEG")
+            or (media_type == "MULTI_LAYER_IMAGE" and file_format != "OPEN_EXR_MULTILAYER")
+            or (media_type == "IMAGE" and file_format in {"FFMPEG", "OPEN_EXR_MULTILAYER"})
+        )
+        if mismatch:
+            findings.append(DiagnosticFinding(
+                check_id=ids.RDC_OUT_009,
+                title_key="out.constraints.media_format_mismatch.title",
+                message_key="out.constraints.media_format_mismatch.message",
+                message_args={"media_type": media_type, "file_format": file_format},
+                default_severity=Severity.ERROR,
+                confidence=Confidence.HIGH,
+                source_context=_output_source(ctx, "Scene.render.image_settings.media_type/file_format"),
+                evidence=make_evidence(
+                    "output_media_type_file_format_mismatch",
+                    media_type=media_type, file_format=file_format,
+                    expected_file_format=expected,
+                ),
+                recommendation_key="recommendation.verify_output_format_constraints",
+            ))
+
+    if media_type == "VIDEO" and file_format == "FFMPEG":
+        required_video = ("ffmpeg_format", "ffmpeg_codec", "ffmpeg_audio_codec")
+        if any(settings.get(key) is None for key in required_video):
+            unverifiable = True
+        else:
+            enum_fields = (
+                ("ffmpeg_format", "ffmpeg_format_enum_items"),
+                ("ffmpeg_codec", "ffmpeg_codec_enum_items"),
+                ("ffmpeg_audio_codec", "ffmpeg_audio_codec_enum_items"),
+            )
+            for field, enum_key in enum_fields:
+                allowed = settings.get(enum_key)
+                value = settings.get(field)
+                if isinstance(allowed, (tuple, list)) and value not in allowed:
+                    findings.append(DiagnosticFinding(
+                        check_id=ids.RDC_OUT_009,
+                        title_key="out.constraints.enum_unrecognized.title",
+                        message_key="out.constraints.enum_unrecognized.message",
+                        message_args={"setting": field, "value": str(value)},
+                        default_severity=Severity.WARNING,
+                        confidence=Confidence.HIGH,
+                        source_context=_output_source(ctx, "Scene.render.ffmpeg." + field.removeprefix("ffmpeg_")),
+                        evidence=make_evidence("ffmpeg_identifier_not_in_runtime_enum", setting=field, value=value, available_values=tuple(allowed)),
+                        recommendation_key="recommendation.verify_output_format_constraints",
+                    ))
+                elif not isinstance(allowed, (tuple, list)):
+                    unverifiable = True
+
+            video_codec = settings["ffmpeg_codec"]
+            audio_codec = settings["ffmpeg_audio_codec"]
+            minrate = settings.get("ffmpeg_minrate")
+            maxrate = settings.get("ffmpeg_maxrate")
+            if (
+                video_codec != "NONE"
+                and isinstance(minrate, int) and not isinstance(minrate, bool)
+                and isinstance(maxrate, int) and not isinstance(maxrate, bool)
+                and minrate > 0 and maxrate > 0 and minrate > maxrate
+            ):
+                findings.append(DiagnosticFinding(
+                    check_id=ids.RDC_OUT_009,
+                    title_key="out.constraints.rate_range.title",
+                    message_key="out.constraints.rate_range.message",
+                    message_args={"minrate": minrate, "maxrate": maxrate},
+                    default_severity=Severity.ERROR,
+                    confidence=Confidence.HIGH,
+                    source_context=_output_source(ctx, "Scene.render.ffmpeg.minrate/maxrate"),
+                    evidence=make_evidence("ffmpeg_minrate_exceeds_maxrate", minrate=minrate, maxrate=maxrate),
+                    recommendation_key="recommendation.verify_output_format_constraints",
+                ))
+
+            if video_codec == "NONE" and audio_codec == "NONE":
+                findings.append(DiagnosticFinding(
+                    check_id=ids.RDC_OUT_009,
+                    title_key="out.constraints.no_streams.title",
+                    message_key="out.constraints.no_streams.message",
+                    default_severity=Severity.WARNING,
+                    confidence=Confidence.HIGH,
+                    source_context=_output_source(ctx, "Scene.render.ffmpeg.codec/audio_codec"),
+                    evidence=make_evidence("ffmpeg_video_and_audio_streams_disabled", video_codec=video_codec, audio_codec=audio_codec),
+                    recommendation_key="recommendation.verify_output_format_constraints",
+                ))
+
+    if unverifiable:
+        findings.append(DiagnosticFinding(
+            check_id=ids.RDC_OUT_009,
+            title_key="out.constraints.unverifiable.title",
+            message_key="out.constraints.unverifiable.message",
+            message_args={"reason": "required_runtime_enum_metadata_or_ffmpeg_settings_unavailable"},
+            default_severity=Severity.INFORMATION,
+            confidence=Confidence.LOW,
+            source_context=_output_source(ctx, "Scene.render.image_settings/Scene.render.ffmpeg"),
+            evidence=make_evidence(
+                "output_format_constraint_metadata_incomplete",
+                media_type=media_type, file_format=file_format,
+                media_enum_available=isinstance(media_items, (tuple, list)),
+                file_format_enum_available=isinstance(format_items, (tuple, list)),
+                ffmpeg_settings_required=(media_type == "VIDEO"),
+            ),
+            recommendation_key="recommendation.verify_output_format_constraints",
+        ))
+
+    if not findings:
+        return CheckOutcome.passed()
+    if unverifiable and all(f.default_severity is Severity.INFORMATION for f in findings):
+        return CheckOutcome.unverifiable(findings)
+    return CheckOutcome.with_findings(findings)
+
+
+@read_only_check
 @mark_check(ids.RDC_OUT_005)
 def check_output_outside_project_root(ctx: CheckContext) -> CheckOutcome:
     """OUT-005: Determine whether the output directory is outside project root."""

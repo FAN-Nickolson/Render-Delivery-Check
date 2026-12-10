@@ -164,6 +164,16 @@ MESSAGES_EN: dict[str, str] = {
     "out.format.unverifiable.message": (
         "The core output format settings could not be inspected reliably."
     ),
+    "out.constraints.unverifiable.title": "Format-specific output constraints unverifiable",
+    "out.constraints.unverifiable.message": "Output format constraints could not be fully inspected: {reason}.",
+    "out.constraints.enum_unrecognized.title": "Output setting is not recognized by this Blender build",
+    "out.constraints.enum_unrecognized.message": "The configured output setting '{setting}' has value '{value}', which is not present in the current Blender RNA enum.",
+    "out.constraints.media_format_mismatch.title": "Output media type and file format conflict",
+    "out.constraints.media_format_mismatch.message": "The output media type '{media_type}' conflicts with file format '{file_format}'.",
+    "out.constraints.rate_range.title": "Invalid FFmpeg bitrate range",
+    "out.constraints.rate_range.message": "The configured FFmpeg minimum bitrate ({minrate} kbit/s) exceeds its maximum ({maxrate} kbit/s).",
+    "out.constraints.no_streams.title": "FFmpeg output has no enabled streams",
+    "out.constraints.no_streams.message": "Both FFmpeg video and audio codecs are set to NONE; the output may contain no media streams.",
     "out.path.outside.title": "Output directory outside project root",
     "out.path.outside.message": (
         "The resolved output directory is outside the saved project root. "
@@ -370,6 +380,9 @@ MESSAGES_EN: dict[str, str] = {
     ),
     "recommendation.verify_output_format": (
         "Review the render output format and core image settings in Output Properties."
+    ),
+    "recommendation.verify_output_format_constraints": (
+        "Review the selected media type, file format, and any active FFmpeg stream settings in Output Properties."
     ),
     "recommendation.verify_render_engine": (
         "Check whether the required render engine is installed and registered in this Blender session."
