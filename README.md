@@ -1,25 +1,76 @@
-# Render Delivery Check (RDC)
+# Render Delivery Check (RDC) 1.1.1
 
-**Read-only scene delivery diagnostics for Blender.**
+**Know whether your Blender project is ready to render elsewhere.**
+*Inspect before you deliver.*
 
-Render Delivery Check audits `.blend` projects before they are sent to another workstation or render farm. It reports observable project, output, scene, compositor, dependency, and environment conditions. RDC does not modify the project or attempt repairs.
+Render Delivery Check (RDC) is a read-only diagnostic extension for inspecting a Blender project before delivery to another workstation or render farm. It reports observable project, output, scene, compositor, dependency, and environment conditions. RDC does not repair projects and cannot guarantee that a project will render successfully on another machine.
 
-## Current build: 1.1.1
+## Screenshots
 
-The Revision 3 catalog contains **50 checks**. Build 1.1.1 registers **43 checks**: 19 MVP, 22 additional 1.0, and two additional 1.x checks (`RDC-OUT-009` and `RDC-SCENE-008`). Seven checks remain deferred to later 1.x work.
+### Interface
 
-## Runtime validation — Blender 5.2.3 LTS
+![Render Delivery Check interface before an audit](marketing/screenshots/01-interface/01-rdc-interface.png)
 
-The 1.1.1 full-registry Wave F smoke test was executed successfully by the project maintainer in Blender 5.2.3 LTS.
+*RDC interface before an audit.*
 
-- Result: **PASS**
-- Registered checks: **43**; executions: **39**; skipped: **4** (expected for unavailable compositor graph paths)
-- Smoke-test cases: **35 passed**, **0 failed**
+### Audit results
+
+![Render Delivery Check audit summary](marketing/screenshots/02-audit-results/02-audit-summary.png)
+
+*Audit summary from a separate audit example.*
+
+### Finding details
+
+![Detailed RDC diagnostic finding](marketing/screenshots/03-findings/03-diagnostic-finding.png)
+
+**Detailed diagnostic finding**
+
+“A closer look at an RDC finding, showing its diagnostic message and supporting evidence in Blender 5.2.3 LTS.”
+
+The first screenshot shows the RDC interface before an audit. The other two screenshots illustrate the audit summary and an individual diagnostic finding. They are not the historical Wave F validation run described below.
+
+## What RDC checks
+
+Build 1.1.1 registers 43 diagnostic checks from a 50-check catalog. Checks cover saved-project context, render output settings, active scene and camera, compositor configuration, supported external dependencies, and locally observable environment information. Seven catalog checks are deferred to later 1.x work.
+
+The 43 registered checks comprise 19 MVP checks, 22 additional 1.0 checks, and two additional 1.x checks (RDC-OUT-009 and RDC-SCENE-008).
+
+## Diagnostic outcomes and finding severity
+
+RDC reports four standard diagnostic outcomes: **PASSED**, **WITH_FINDINGS**, **UNVERIFIABLE**, and **SKIPPED**. Execution failures are represented separately by **EXECUTION_ERROR** and reported through a dedicated execution-error count. Findings carry separate severities: **INFORMATION**, **WARNING**, and **ERROR**. An unverifiable result means RDC could not establish the relevant condition; it does not mean the condition is safe or unsafe.
+
+## Installation
+
+1. Download the RDC 1.1.1 release archive [render_delivery_check_1.1.1_scene_visibility_wave_f_r2.zip](https://github.com/FAN-Nickolson/Render-Delivery-Check/releases/tag/v1.1.1).
+2. In Blender, open **Edit → Preferences → Get Extensions**.
+3. Open the drop-down menu in the top-right corner, select **Install from Disk**, and choose the RDC ZIP archive.
+4. Ensure the extension is enabled.
+5. Open the 3D Viewport Sidebar with **N**, then select the **RDC** tab.
+
+## Compatibility
+
+The extension manifest declares Blender **4.5.0** as its minimum version. Build 1.1.1 was runtime-tested in **Blender 5.2.3 LTS on Windows**. Blender 4.5 LTS and Blender 5.3 have not been runtime-verified for this build.
+
+## Validation
+
+The standard-library unit test suite recorded **381 tests passed**. This is a separate result from the Wave F runtime smoke test.
+
+The project maintainer successfully ran the full-registry **Wave F smoke test** in Blender 5.2.3 LTS:
+
+- Registered checks: **43**
+- Executed checks: **39**
+- Expected skipped checks: **4**
+- Smoke-test cases: **35 passed out of 35**
+- Failed cases: **0**
 - Execution errors: **0**
 - Scene, compositor, and resource-inventory snapshots remained stable.
-- The pre-existing Blender session dirty flag was preserved (`true` before and after the audit).
+- The pre-existing Blender session dirty flag was preserved.
 
-See `VALIDATION_REPORT_1.1.1.json` and `INSTALL_AND_TEST_1.1.1.md` for the recorded result and reproduction instructions.
+The Wave F figures are historical validation results for RDC 1.1.1. They are separate from the audit examples shown above. See the [validation report](VALIDATION_REPORT_1.1.1.json) and [installation and test guide](INSTALL_AND_TEST_1.1.1.md) for the recorded results and reproduction instructions.
+
+## Limitations
+
+RDC observes project state; it does not modify or repair the project, run a render, or prove successful rendering on a delivery target. Availability on a local machine is not proof of availability elsewhere. Some conditions are bounded or unsupported and may be reported as unverifiable. See the [validation report](VALIDATION_REPORT_1.1.1.json) for detailed scope.
 
 ## Read-only design
 
@@ -85,13 +136,6 @@ Local evidence is never treated as proof that a resource, engine, OCIO configura
 - `RDC-ENV-004` reports local OS, release, architecture, and Blender build platform where exposed. It does not collect hostname/user identity or infer target-worker compatibility.
 - `RDC-ENV-005` reports configured display device, view transform, look, exposure, gamma, and optional curve-mapping state. Enum recognition uses only current-process public RNA metadata. Missing introspection is unknown/`UNVERIFIABLE`, not an unrecognized identifier.
 
-## Installation
-
-1. Download the ZIP package.
-2. In Blender, open **Edit → Preferences → Get Extensions → Install from Disk**.
-3. Select the RDC ZIP and enable the extension.
-4. Open the 3D Viewport Sidebar with `N` and select the **RDC** tab.
-
 ## Development and testing
 
 The extension uses Blender's Python API and the Python standard library. Run unit tests with:
@@ -102,10 +146,6 @@ python -m unittest discover -s tests -v
 
 For the installed Blender runtime check, run `tools/blender_p1_14_scene_visibility_wave_f_smoke_test.py` in Blender's Python Console or with Blender in background mode. The test preserves the pre-existing `bpy.data.is_dirty` state; it does not require that value to be `False`. See `INSTALL_AND_TEST_1.1.1.md`.
 
-## Compatibility
-
-The extension manifest declares Blender 4.5.0 as its minimum version. Build 1.1.1 has been runtime-tested in Blender 5.2.3 LTS. Blender 4.5 LTS and Blender 5.3 have not been runtime-verified for this build; compatibility on those versions should not be claimed until tested.
-
 ## License
 
-GPL-3.0-or-later. See `LICENSE.txt`.
+GPL-3.0-or-later. See [LICENSE.txt](LICENSE.txt).
